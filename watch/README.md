@@ -76,28 +76,22 @@ Für eine 8-Stunden-Bergtour mit „Smart“ sollte der Akku reichen. Messen kon
 
 ## Installation auf der Uhr
 
-Du brauchst einen PC mit **Tizen Studio** (kostenlos).
+> **Stand 2026:** Samsung hat die Tizen-Uhrenentwicklung eingestellt. Im Certificate Manager gibt es nur noch den Gerätetyp **TV**, *Mobile/Wearable* ist verschwunden. Ob die Uhr ein TV-Distributor-Zertifikat mit ihrer DUID akzeptiert, ist nicht gesichert und muss ausprobiert werden.
 
-1. **Relay einrichten** (siehe `../relay/README.md`) und die Adresse in `js/config.js` bei `relayUrl` eintragen.
-2. **Tizen Studio** installieren: https://developer.tizen.org/development/tizen-studio/download
-   Im **Package Manager** unter „Extension SDK“ die **Samsung Certificate Extension** und **Samsung Wearable Extension** installieren, außerdem unter „Main SDK“ das Profil **Wearable 4.0**.
-3. **Entwicklermodus auf der Uhr:** Einstellungen → Uhr-Info → Software → **Softwareversion 5× antippen**. Danach unter Einstellungen → Uhr-Info → **Debugging** einschalten. Uhr und PC müssen im selben WLAN sein. Die IP der Uhr steht unter Uhr-Info → Software / WLAN-Details.
-4. In Tizen Studio: **Tools → Device Manager → Remote Device Manager → +** und die IP der Uhr mit Port **26101** eintragen, dann verbinden. Auf der Uhr die Verbindung erlauben.
-5. **Zertifikat:** Tools → Certificate Manager → **+** → *Samsung* → Gerätetyp *Mobile/Wearable* → mit Samsung-Konto anmelden. Die Geräte-ID (DUID) der verbundenen Uhr wird automatisch übernommen.
-6. **Projekt importieren:** File → Import → Tizen → *Tizen Project* → diesen `watch`-Ordner wählen (Profil *wearable-4.0*). Alternativ ein neues „Basic UI“-Web-Projekt für Wearable anlegen und alle Dateien aus diesem Ordner hineinkopieren.
-7. Rechtsklick aufs Projekt → **Run As → Tizen Web Application**. Die App landet auf der Uhr.
-8. Beim ersten Start fragt die Uhr nach Standort und Gesundheitsdaten. Beides erlauben.
+Du brauchst einen Windows-PC mit Tizen Studio (nur Package Manager und Kommandozeile, keine IDE).
 
-Alternativ geht es per Kommandozeile mit dem Tizen-CLI. Den Profilnamen legst du im Certificate Manager fest:
-
-```bash
-tizen build-web -- .
-tizen package -t wgt -s MEIN_PROFIL -- .buildResult
-sdb connect <IP-der-Uhr>:26101
-tizen install -n Matterwatch.wgt -- .buildResult
-```
-
-Samsung pflegt die Tizen-Uhren nur noch eingeschränkt. Die Werkzeuge funktionieren, das Zertifikat (Schritt 5) ist aber manchmal zäh. Hilft es nicht, Tizen Studio neu starten und das Samsung-Konto neu anmelden.
+1. **Package Manager:** unter *Main SDK* **Tizen SDK tools**, unter *Extension SDK* **Samsung Certificate Extension** installieren. Fehlt `MSVCP120.dll`, das *Visual C++ Redistributable 2013* (x64 und x86) von Microsoft installieren.
+2. **Uhr:** Settings → About watch → Software → *Software version* 5× antippen, dann Settings → About watch → **Debugging** an. WLAN auf *Always on*, am besten Bluetooth am Handy kurz aus.
+3. **Verbinden** (cmd):
+   ```
+   cd C:\tizen-studio\tools
+   sdb connect <IP-der-Uhr>:26101
+   sdb shell /opt/etc/duid-gadget 2.0
+   ```
+   Die letzte Zeile gibt die DUID aus (z. B. `2.0#…`).
+4. **Zertifikat:** Certificate Manager → **+** → Samsung → TV → Profilname **`matterwatch`** → neues Author-Zertifikat → Samsung-Login → Distributor *Public* mit der DUID der Uhr.
+5. **Installieren:** `watch\install.bat` doppelklicken. Das Skript verpackt den Ordner, signiert ihn mit dem Profil `matterwatch`, installiert ihn per `sdb` und startet die App.
+6. Beim ersten Start fragt die Uhr nach Standort und Gesundheitsdaten. Beides erlauben.
 
 ## Bedienung
 
