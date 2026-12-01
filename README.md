@@ -144,3 +144,9 @@ Die Kartenquellen stehen in `js/map3d.js` (`buildStyle`) und lassen sich dort ta
 - Konten und Cloud-Sync (z. B. Supabase oder Firebase), Freunde-Feed, Kudos und Kommentare
 - Segmente und Bestzeiten, Trainingsbelastung, Herzfrequenzzonen
 - Native App-Hülle mit Capacitor für Aufzeichnung im Hintergrund
+
+## Formwerk CAD
+
+Im Ordner [`cad/`](cad/) liegt zusätzlich **Formwerk CAD**, ein parametrisches 3D-CAD im Browser im Stil von Fusion 360
+(Skizzen mit Abhängigkeiten, Extrusion, Drehung, Loft, Sweep, Bohrungen, Abrundungen, Zeitleiste, Parameter, STEP/STL-Export).
+Start: Webserver im Repository-Wurzelverzeichnis starten und `/cad/` öffnen. Details stehen in [`cad/README.md`](cad/README.md).
