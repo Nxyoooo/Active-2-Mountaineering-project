@@ -44,8 +44,17 @@ Dann <http://localhost:8080> öffnen und auf **„Demo-Aktivitäten laden“** k
 - Sportart wird aus der Datei gelesen oder aus Tempo und Höhenmetern geraten
 - Bearbeiten (Name, Sportart, Beschreibung), GPX-Export, Löschen
 
-**Dashboard**
-- Wochenübersicht, Diagramm der letzten 12 Wochen, Summen je Sportart, Filter nach Sportart
+**Übersicht**
+- Wochenbilanz mit **Wochenzielen** (Distanz und Höhenmeter), Diagramm der letzten 12 Wochen
+- **Persönliche Rekorde** (längste Strecke, meiste Höhenmeter, höchster Punkt, längste Dauer)
+- Summen je Sportart, Filter nach Sportart
+
+**Design & Einstellungen**
+- Hell, Dunkel oder automatisch nach System, dazu 6 Akzentfarben (Gletscher, Enzian, Alpenglühen, Lärche, Gipfelrot, Gold)
+- Startbildschirm mit Matterhorn-Foto (abschaltbar), Matterhorn-Logo
+- Seitenleiste am PC, Tab-Leiste am Handy, Messwerte in Sportuhr-Schrift
+- Standard für Kartenstil, Spurfärbung und Überhöhung
+- Sicherung aller Aktivitäten und Touren als JSON exportieren und wieder importieren
 
 **Aufzeichnen**
 - GPS-Aufzeichnung direkt im Browser mit Start/Pause/Weiter/Beenden, Live-Karte und Wake-Lock (Bildschirm bleibt an)
@@ -63,7 +72,12 @@ Details: [`watch/README.md`](watch/README.md) und [`relay/README.md`](relay/READ
 ```
 index.html            App-Gerüst
 css/style.css         Design (dunkel, responsiv)
-js/app.js             Routing, Feed, Detailansicht, Import, Aufzeichnen-UI, Video
+js/app.js             Shell, Routing, Übersicht, Detailansicht, Import, Aufzeichnen, Video
+js/settings.js        Einstellungen (Darstellung, Karte, Ziele, Daten)
+js/theme.js           Hell/Dunkel und Akzentfarben
+js/brand.js           Matterhorn-Logo
+js/icons.js           Icons (Tabler Icons, Inline-SVG)
+js/watch.js           Seite „Uhr“: Touren senden, Aufzeichnungen abholen
 js/map3d.js           MapLibre-Karte, 3D-Gelände, Spur-Layer, Player + Kamerasteuerung
 js/geo.js             Distanzen, Höhenmeter, Tempo, Steigung, Splits, Wiedergabe-Zeitachse
 js/parsers.js         GPX/TCX lesen, GPX schreiben
@@ -73,7 +87,9 @@ js/recorder.js        GPS-Aufzeichnung (Geolocation API)
 js/demo.js            Erzeugt die drei Demo-Touren
 js/db.js              IndexedDB-Speicher
 sw.js, manifest.webmanifest   PWA (installierbar, App-Dateien offline)
+img/                  Matterhorn-Foto, Logo und App-Icons
 vendor/maplibre/      MapLibre GL JS 5.24.1 (BSD-3-Clause)
+vendor/fonts/         Inter und Barlow Semi Condensed (SIL Open Font License)
 ```
 
 ## Datenquellen und Lizenzen
@@ -82,6 +98,9 @@ vendor/maplibre/      MapLibre GL JS 5.24.1 (BSD-3-Clause)
 - Satellitenbilder: Esri World Imagery. Die freie Nutzung ist für nicht-kommerzielle bzw. geringe Nutzung gedacht. Für ein echtes Produkt einen eigenen Anbieter mit API-Key nehmen (z. B. MapTiler, Mapbox oder Esri Developer).
 - Gelände: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, offen)
 - Topo-Karte: © OpenStreetMap-Mitwirkende, © OpenTopoMap (CC-BY-SA)
+- Icons: [Tabler Icons](https://tabler.io/icons) (MIT)
+- Schriften: Inter und Barlow Semi Condensed (SIL Open Font License)
+- Matterhorn-Foto: vom Projektinhaber bereitgestellt
 
 Die Kartenquellen stehen in `js/map3d.js` (`buildStyle`) und lassen sich dort tauschen.
 

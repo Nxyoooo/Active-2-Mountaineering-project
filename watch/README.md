@@ -20,6 +20,8 @@ Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signiert
 - **Barometrische Höhe:** Sie wird automatisch kalibriert, am Routenstart mit der bekannten Höhe, sonst über einen GPS-Mittelwert. Das ist viel genauer als die reine GPS-Höhe.
 - **Aufzeichnung** mit GPS, Höhe und Puls. Der Zwischenstand wird laufend gesichert, auch bei einem Absturz. Danach wird sie ans Handy übertragen und dort in 3D abgespielt.
 - **Freie Aufzeichnung** ohne Route.
+- **Startbildschirm** mit Matterhorn-Foto, Datenseiten im Sportuhr-Stil mit Trennlinien und großen Messwerten.
+- **Farben einstellbar:** Akzentfarbe (Gletscher, Alpenglühen, Lärche, Gipfelrot, Gold, Weiß) und Routenfarbe (Magenta, Cyan, Gelb, Rot).
 - Die Zurück-Taste während einer Tour schickt die App in den Hintergrund. Die Aufzeichnung läuft weiter.
 
 ## Akku sparen

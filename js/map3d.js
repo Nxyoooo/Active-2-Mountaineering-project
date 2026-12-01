@@ -2,6 +2,7 @@
 import { DEM_URL } from './elevation.js';
 import { bearing, angleDiff, searchIdx, downsampleIdx, bounds } from './geo.js';
 import { sportOf } from './sports.js';
+import { icon } from './icons.js';
 
 const maplibregl = window.maplibregl;
 
@@ -198,10 +199,10 @@ export class Player {
     const mk = (cls, html) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; return el; };
     const first = pts[0], last = pts[pts.length - 1];
     this.markers = [
-      new maplibregl.Marker({ element: mk('pin pin-start', '▶'), anchor: 'bottom' }).setLngLat([first.lon, first.lat]).addTo(map),
-      new maplibregl.Marker({ element: mk('pin pin-finish', '⚑'), anchor: 'bottom' }).setLngLat([last.lon, last.lat]).addTo(map),
+      new maplibregl.Marker({ element: mk('pin pin-start', icon('player-play', 13)), anchor: 'center' }).setLngLat([first.lon, first.lat]).addTo(map),
+      new maplibregl.Marker({ element: mk('pin pin-finish', icon('flag', 13)), anchor: 'center' }).setLngLat([last.lon, last.lat]).addTo(map),
     ];
-    this.athleteEl = mk('athlete', `<span class="athlete-pulse" style="--c:${this.sport.color}"></span><span class="athlete-icon" style="--c:${this.sport.color}">${this.sport.icon}</span>`);
+    this.athleteEl = mk('athlete', `<span class="athlete-pulse" style="--c:${this.sport.color}"></span><span class="athlete-icon" style="--c:${this.sport.color}">${icon(this.sport.ic, 17)}</span>`);
     this.athlete = new maplibregl.Marker({ element: this.athleteEl, anchor: 'center' }).setLngLat([first.lon, first.lat]).addTo(map);
   }
 

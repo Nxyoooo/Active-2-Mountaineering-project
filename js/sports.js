@@ -1,18 +1,27 @@
-// Sportarten: Anzeige, Farben und Standardgeschwindigkeiten
+// Sportarten: Bezeichnung, Icon (Tabler), Farbe, Standardgeschwindigkeit
+import { icon } from './icons.js';
+
 export const SPORTS = {
-  run:            { label: 'Laufen',      icon: '🏃', color: '#ff5a1f', pace: true,  speed: 2.9 },
-  trailrun:       { label: 'Trailrun',    icon: '⛰️', color: '#e8452c', pace: true,  speed: 2.4 },
-  ride:           { label: 'Radfahren',   icon: '🚴', color: '#ffb020', pace: false, speed: 6.5 },
-  mtb:            { label: 'Mountainbike',icon: '🚵', color: '#c9a227', pace: false, speed: 4.5 },
-  hike:           { label: 'Wandern',     icon: '🥾', color: '#3fbf6f', pace: true,  speed: 1.2 },
-  mountaineering: { label: 'Bergsteigen', icon: '🏔️', color: '#4aa8ff', pace: false,  speed: 0.9 },
-  skitour:        { label: 'Skitour',     icon: '⛷️', color: '#8f7bff', pace: false, speed: 1.0 },
-  walk:           { label: 'Spazieren',   icon: '🚶', color: '#2ec4b6', pace: true,  speed: 1.3 },
-  other:          { label: 'Sonstiges',   icon: '⭐', color: '#e94fb2', pace: false, speed: 2.0 },
+  run:            { label: 'Laufen',       ic: 'run',         color: '#f26b3a', pace: true,  speed: 2.9 },
+  trailrun:       { label: 'Trailrun',     ic: 'shoe',        color: '#c9472f', pace: true,  speed: 2.4 },
+  ride:           { label: 'Radfahren',    ic: 'bike',        color: '#e3a018', pace: false, speed: 6.5 },
+  mtb:            { label: 'Mountainbike', ic: 'bike',        color: '#a8792a', pace: false, speed: 4.5 },
+  hike:           { label: 'Wandern',      ic: 'trekking',    color: '#2f9e5f', pace: true,  speed: 1.2 },
+  mountaineering: { label: 'Bergsteigen',  ic: 'mountain',    color: '#2f7fd1', pace: false, speed: 0.9 },
+  skitour:        { label: 'Skitour',      ic: 'ski-jumping', color: '#7461e0', pace: false, speed: 1.0 },
+  walk:           { label: 'Spazieren',    ic: 'walk',        color: '#1fa39a', pace: true,  speed: 1.3 },
+  other:          { label: 'Sonstiges',    ic: 'activity',    color: '#8a94a3', pace: false, speed: 2.0 },
 };
 
 export function sportOf(key) {
   return SPORTS[key] || SPORTS.other;
+}
+
+// Rundes Sport-Symbol in Sportfarbe
+export function sportBadge(key, size = 'md') {
+  const s = sportOf(key);
+  const px = { sm: 16, md: 20, lg: 24 }[size] || 20;
+  return `<span class="sport-badge ${size}" style="--c:${s.color}" title="${s.label}">${icon(s.ic, px)}</span>`;
 }
 
 // Typ-Strings aus GPX/TCX/Apps auf unsere Sportarten abbilden

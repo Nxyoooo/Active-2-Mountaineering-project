@@ -1,39 +1,48 @@
-// Höhenflug – App-Steuerung: Routing, Ansichten, Import
+// Höhenflug – App-Steuerung: Shell, Routing, Ansichten, Import
 import { db, newId } from './db.js';
 import { parseFile, toGPX } from './parsers.js';
 import { analyze } from './geo.js';
-import { SPORTS, sportOf, guessSportFromStats } from './sports.js';
+import { SPORTS, sportOf, sportBadge, guessSportFromStats } from './sports.js';
 import { fillElevations } from './elevation.js';
 import { buildDemos } from './demo.js';
 import { createMap, setBasemap, setExaggeration, Player, BASEMAPS, COLOR_MODES } from './map3d.js';
 import { ElevationProfile, drawWeekly, routeSVG } from './charts.js';
 import { Recorder } from './recorder.js';
 import { renderWatch, createRoute, sendRoute, watchConf } from './watch.js';
+import { renderSettings } from './settings.js';
+import { icon } from './icons.js';
+import { logoMark, logoFull } from './brand.js';
+import { applyTheme } from './theme.js';
+import { prefs, savePrefs } from './prefs.js';
 import { fmtDist, fmtDuration, fmtDurationShort, fmtPace, fmtSpeed, fmtEle, fmtDate, fmtDateTime, esc } from './format.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 let cleanup = null;
 let feedFilter = 'all';
-const prefs = loadPrefs();
+applyTheme();
 
 // ---------------- Hilfen ----------------
-function loadPrefs() {
-  try { return { basemap: 'sat', color: 'solid', exag: 1.3, ...JSON.parse(localStorage.getItem('hoehenflug-prefs')) }; }
-  catch { return { basemap: 'sat', color: 'solid', exag: 1.3 }; }
+// „12,34 km“ → Zahl groß, Einheit klein
+export function mv(str) {
+  const m = String(str).match(/^(.*?\d)\s?([^\d\s:,.–-][^\d]*)$/);
+  return m ? `${esc(m[1])}<small>${esc(m[2].trim())}</small>` : esc(str);
 }
-function savePrefs() { try { localStorage.setItem('hoehenflug-prefs', JSON.stringify(prefs)); } catch { /* egal */ } }
+export function metric(label, value, cls = '', attrs = '') {
+  return `<div class="metric ${cls}"><span class="label">${label}</span><span class="value" ${attrs}>${mv(value)}</span></div>`;
+}
 
 export function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
-  el.textContent = msg;
+  el.innerHTML = `${kind === 'ok' ? icon('check', 18) : kind === 'error' ? icon('alert-triangle', 18) : icon('info-circle', 18)}<span></span>`;
+  el.querySelector('span').textContent = msg;
   $('#toasts').append(el);
   setTimeout(() => el.classList.add('out'), 3200);
-  setTimeout(() => el.remove(), 3700);
+  setTimeout(() => el.remove(), 3600);
 }
 
-function modal(html, onMount) {
+export function modal(html, onMount) {
   const root = $('#modal-root');
   root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
   const close = () => { root.innerHTML = ''; };
@@ -43,9 +52,9 @@ function modal(html, onMount) {
   return close;
 }
 
-function confirmDialog(text, okLabel = 'Löschen') {
+export function confirmDialog(text, okLabel = 'Löschen') {
   return new Promise((resolve) => {
-    modal(`<p class="modal-text">${esc(text)}</p><div class="modal-actions"><button class="btn ghost" data-a="no">Abbrechen</button><button class="btn danger" data-a="yes">${esc(okLabel)}</button></div>`,
+    modal(`<p class="modal-text">${esc(text)}</p><div class="modal-actions"><button class="btn ghost" data-a="no">Abbrechen</button><button class="btn danger solid" data-a="yes">${esc(okLabel)}</button></div>`,
       (m, close) => m.addEventListener('click', (e) => {
         const a = e.target.closest('[data-a]')?.dataset.a;
         if (a) { close(); resolve(a === 'yes'); }
@@ -54,10 +63,10 @@ function confirmDialog(text, okLabel = 'Löschen') {
 }
 
 function sportOptions(selected) {
-  return Object.entries(SPORTS).map(([k, s]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${s.icon} ${s.label}</option>`).join('');
+  return Object.entries(SPORTS).map(([k, s]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${s.label}</option>`).join('');
 }
 
-function download(name, text, type = 'application/gpx+xml') {
+export function download(name, text, type = 'application/gpx+xml') {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.append(a); a.click(); a.remove();
@@ -65,11 +74,11 @@ function download(name, text, type = 'application/gpx+xml') {
 }
 
 const fileName = (s) => s.replace(/[^\p{L}\p{N}\-_ ]/gu, '').trim().replace(/\s+/g, '_') || 'aktivitaet';
+const paceOrSpeed = (s, v) => (s.pace ? fmtPace(v) : fmtSpeed(v));
 
 // ---------------- Aktivitäten anlegen ----------------
 async function createActivity({ id = null, name, sport, description = '', points, source = 'import' }) {
   if (points.length < 2) throw new Error('Zu wenige GPS-Punkte.');
-  // fehlende Höhen aus Geländemodell ergänzen
   if (points.filter((p) => p.ele != null).length < points.length * 0.5) {
     await fillElevations(points, { overwrite: false }).catch(() => {});
   }
@@ -116,17 +125,48 @@ async function importFiles(files) {
   }
 }
 
-async function loadDemos(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Lade Gelände…'; }
+export async function loadDemos(btn) {
+  const label = btn?.innerHTML;
+  if (btn) { btn.disabled = true; btn.textContent = 'Lade Gelände …'; }
   try {
     const demos = await buildDemos();
     for (const d of demos) await createActivity({ ...d, source: 'demo' });
     toast('3 Demo-Aktivitäten geladen', 'ok');
+    location.hash = '#/';
     route();
   } catch (e) {
     toast(`Demo fehlgeschlagen: ${e.message}`, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = 'Demo-Aktivitäten laden'; }
+    if (btn) { btn.disabled = false; btn.innerHTML = label; }
   }
+}
+
+// ---------------- Shell ----------------
+const NAV = [
+  { href: '#/', ic: 'layout-dashboard', label: 'Übersicht' },
+  { href: '#/record', ic: 'player-record', label: 'Aufzeichnen' },
+  { href: '#/uhr', ic: 'device-watch', label: 'Uhr' },
+  { href: '#/settings', ic: 'settings', label: 'Einstellungen' },
+];
+
+function buildShell() {
+  $('#brand-side').innerHTML = logoFull(30);
+  $('#brand-top').innerHTML = logoMark(28);
+  $('#sidenav').innerHTML = NAV.map((n) => `<a class="navlink" href="${n.href}">${icon(n.ic, 20)}<span>${n.label}</span></a>`).join('');
+  $('#tabbar').innerHTML = NAV.map((n) => `<a class="tab" href="${n.href}">${icon(n.ic, 22)}<span>${n.label}</span></a>`).join('');
+  $('#btn-import').innerHTML = `${icon('upload', 18)}GPX/TCX importieren`;
+  $('#btn-import-m').innerHTML = icon('upload', 22);
+}
+
+function setNav(h, title) {
+  const key = h.startsWith('#/activity') ? '#/' : h;
+  document.querySelectorAll('.navlink, .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === key));
+  $('#page-title').textContent = title;
+  document.title = title === 'Übersicht' ? 'Höhenflug' : `${title} · Höhenflug`;
+  const recording = recorder.state.status !== 'idle';
+  document.querySelectorAll('[href="#/record"]').forEach((a) => {
+    a.querySelector('.dot')?.remove();
+    if (recording) a.insertAdjacentHTML('beforeend', '<i class="dot" title="Aufzeichnung läuft"></i>');
+  });
 }
 
 // ---------------- Router ----------------
@@ -134,46 +174,36 @@ async function route() {
   cleanup?.(); cleanup = null;
   window.scrollTo(0, 0);
   const h = location.hash || '#/';
-  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === h || (h.startsWith('#/activity') && a.getAttribute('href') === '#/')));
   const m = h.match(/^#\/activity\/(.+)$/);
-  if (m) return renderDetail(decodeURIComponent(m[1]));
-  if (h === '#/record') return renderRecord();
-  if (h === '#/uhr') return renderWatch(view, { toast, createActivity, confirmDialog });
+  if (m) { setNav(h, 'Aktivität'); return renderDetail(decodeURIComponent(m[1])); }
+  if (h === '#/record') { setNav(h, 'Aufzeichnen'); return renderRecord(); }
+  if (h === '#/uhr') { setNav(h, 'Uhr'); document.body.dataset.view = 'watch'; return renderWatch(view, { toast, createActivity, confirmDialog, metric }); }
+  if (h === '#/settings') { setNav(h, 'Einstellungen'); document.body.dataset.view = 'settings'; return renderSettings(view, { toast, confirmDialog, download, loadDemos, rerender: route }); }
+  setNav('#/', 'Übersicht');
   return renderFeed();
 }
 
-// ---------------- Feed ----------------
+// ---------------- Übersicht ----------------
 function weekStart(ms) {
   const d = new Date(ms); d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return d.getTime();
 }
 
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
+}
+
 async function renderFeed() {
   const acts = (await db.all()).sort((a, b) => b.startTime - a.startTime);
   document.body.dataset.view = 'feed';
-  if (!acts.length) {
-    view.innerHTML = `
-      <section class="empty">
-        <div class="empty-art">${heroSVG()}</div>
-        <h1>Deine Touren. In 3D.</h1>
-        <p>Importiere GPX- oder TCX-Dateien (z. B. aus Garmin, Komoot, Apple Health-Exporten oder Strava) oder zeichne direkt im Browser auf – und spiel jede Aktivität auf einer 3D-Satellitenkarte ab.</p>
-        <div class="empty-actions">
-          <button class="btn primary" data-act="import">GPX/TCX importieren</button>
-          <button class="btn" data-act="demo">Demo-Aktivitäten laden</button>
-          <a class="btn ghost" href="#/record">● Aufzeichnung starten</a>
-        </div>
-        <p class="hint">Tipp: Dateien einfach irgendwo auf die Seite ziehen.</p>
-      </section>`;
-    view.querySelector('[data-act=import]').onclick = () => $('#file-input').click();
-    view.querySelector('[data-act=demo]').onclick = (e) => loadDemos(e.currentTarget);
-    return;
-  }
+  if (!acts.length) return renderEmpty();
 
-  const now = Date.now();
-  const thisWeek = weekStart(now);
+  const thisWeek = weekStart(Date.now());
   const weekActs = acts.filter((a) => a.startTime >= thisWeek);
   const sum = (arr, k) => arr.reduce((s, a) => s + (a.stats[k] || 0), 0);
+  const weekDist = sum(weekActs, 'distance'), weekGain = sum(weekActs, 'elevationGain');
   const weeks = [];
   for (let i = 11; i >= 0; i--) {
     const ws = new Date(thisWeek); ws.setDate(ws.getDate() - i * 7);
@@ -186,46 +216,74 @@ async function renderFeed() {
     const b = (bySport[a.sport] ||= { n: 0, dist: 0, gain: 0, time: 0 });
     b.n++; b.dist += a.stats.distance; b.gain += a.stats.elevationGain; b.time += a.stats.movingTime;
   }
+  const best = (k) => acts.reduce((m, a) => ((a.stats[k] ?? -Infinity) > (m?.stats[k] ?? -Infinity) ? a : m), null);
+  const records = [
+    ['Längste Strecke', best('distance'), (a) => fmtDist(a.stats.distance, 1)],
+    ['Meiste Höhenmeter', best('elevationGain'), (a) => fmtEle(a.stats.elevationGain)],
+    ['Höchster Punkt', best('maxEle'), (a) => fmtEle(a.stats.maxEle)],
+    ['Längste Dauer', best('movingTime'), (a) => fmtDurationShort(a.stats.movingTime)],
+  ].filter((r) => r[1]);
   const filtered = feedFilter === 'all' ? acts : acts.filter((a) => a.sport === feedFilter);
+  const goal = (val, target, unit, fmt) => target > 0 ? `
+    <div class="goal">
+      <div class="goal-row"><span>Wochenziel ${unit}</span><span>${fmt(val)} / ${fmt(target)}</span></div>
+      <div class="goal-bar"><i style="width:${Math.min(100, (val / target) * 100).toFixed(1)}%"></i></div>
+    </div>` : '';
 
   view.innerHTML = `
-    <section class="feed">
-      <aside class="feed-side">
-        <div class="panel">
-          <h3>Diese Woche</h3>
-          <div class="kpis">
-            <div><b>${fmtDist(sum(weekActs, 'distance'), 1)}</b><label>Distanz</label></div>
-            <div><b>${fmtDurationShort(sum(weekActs, 'movingTime'))}</b><label>Zeit</label></div>
-            <div><b>${fmtEle(sum(weekActs, 'elevationGain'))}</b><label>Höhenmeter</label></div>
-            <div><b>${weekActs.length}</b><label>Aktivitäten</label></div>
+    <section class="page">
+      <div class="page-head">
+        <div><div class="eyebrow">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greeting()}</h1></div>
+        <div class="actions"><a class="btn" href="#/record">${icon('player-record', 18)}Aufzeichnen</a></div>
+      </div>
+
+      <div class="hero-week">
+        <div class="hero-inner">
+          <div><div class="eyebrow">Diese Woche</div><h2>${weekActs.length ? `${weekActs.length} ${weekActs.length === 1 ? 'Aktivität' : 'Aktivitäten'}` : 'Noch keine Aktivität'}</h2></div>
+          <div class="hero-metrics">
+            ${metric('Distanz', fmtDist(weekDist, 1), 'xl')}
+            ${metric('Zeit', fmtDurationShort(sum(weekActs, 'movingTime')), 'xl')}
+            ${metric('Höhenmeter', fmtEle(weekGain), 'xl')}
           </div>
+          ${goal(weekDist / 1000, prefs.goalKm, 'Distanz', (v) => `${v.toFixed(v < 10 ? 1 : 0).replace('.', ',')} km`)}
+          ${goal(weekGain, prefs.goalGain, 'Höhenmeter', (v) => `${Math.round(v).toLocaleString('de-DE')} m`)}
         </div>
-        <div class="panel">
-          <h3>Letzte 12 Wochen <small>km</small></h3>
-          <canvas class="weekly" id="weekly"></canvas>
-        </div>
-        <div class="panel">
-          <h3>Gesamt nach Sportart</h3>
-          <ul class="totals">
-            ${Object.entries(bySport).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `
-              <li><span class="sport-badge sm" style="--c:${sportOf(k).color}">${sportOf(k).icon}</span>
-              <span class="t-name">${sportOf(k).label}<small>${v.n}×</small></span>
-              <span class="t-val">${fmtDist(v.dist, 0)}<small>${fmtEle(v.gain)} ↑</small></span></li>`).join('')}
-          </ul>
-        </div>
-      </aside>
-      <div class="feed-main">
-        <div class="feed-toolbar">
-          <div class="chips">
-            <button class="chip ${feedFilter === 'all' ? 'on' : ''}" data-f="all">Alle</button>
-            ${Object.keys(bySport).map((k) => `<button class="chip ${feedFilter === k ? 'on' : ''}" data-f="${k}">${sportOf(k).icon} ${sportOf(k).label}</button>`).join('')}
+      </div>
+
+      <div class="overview">
+        <div>
+          <div class="toolbar">
+            <div class="chips">
+              <button class="chip ${feedFilter === 'all' ? 'on' : ''}" data-f="all">Alle</button>
+              ${Object.keys(bySport).map((k) => `<button class="chip ${feedFilter === k ? 'on' : ''}" data-f="${k}">${icon(sportOf(k).ic, 16)}${sportOf(k).label}</button>`).join('')}
+            </div>
           </div>
-          <button class="btn sm" data-act="import">+ Import</button>
+          <div class="cards">
+            ${filtered.map(cardHTML).join('') || '<p class="muted">Keine Aktivitäten in dieser Sportart.</p>'}
+          </div>
+          ${acts.some((a) => a.source === 'demo') ? '<p class="hint center">Demo-Aktivitäten kannst du in der Detailansicht oder unter Einstellungen löschen.</p>' : ''}
         </div>
-        <div class="cards">
-          ${filtered.map(cardHTML).join('') || '<p class="muted">Keine Aktivitäten in dieser Sportart.</p>'}
-        </div>
-        ${acts.every((a) => a.source !== 'demo') ? '' : '<p class="hint center">Demo-Aktivitäten kannst du in der Detailansicht löschen.</p>'}
+        <aside class="side-col">
+          <div class="panel">
+            <div class="panel-head"><h3>Letzte 12 Wochen</h3><small>km</small></div>
+            <div class="panel-pad"><canvas class="weekly" id="weekly"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Persönliche Rekorde</h3>${icon('target', 18, 'muted')}</div>
+            <div class="records">
+              ${records.map(([label, a, f]) => `<a href="#/activity/${encodeURIComponent(a.id)}"><span>${label}<small>${esc(a.name)}</small></span><b>${mv(f(a))}</b></a>`).join('')}
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Gesamt nach Sportart</h3></div>
+            <ul class="totals">
+              ${Object.entries(bySport).sort((a, b) => b[1].dist - a[1].dist).map(([k, v]) => `
+                <li>${sportBadge(k, 'sm')}
+                <span class="t-name">${sportOf(k).label}<small>${v.n} ${v.n === 1 ? 'Aktivität' : 'Aktivitäten'}</small></span>
+                <span class="t-val">${mv(fmtDist(v.dist, 0))}<small>${fmtEle(v.gain)} hoch</small></span></li>`).join('')}
+            </ul>
+          </div>
+        </aside>
       </div>
     </section>`;
 
@@ -235,7 +293,24 @@ async function renderFeed() {
   const ro = new ResizeObserver(redraw); ro.observe(canvas);
   cleanup = () => ro.disconnect();
   view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { feedFilter = b.dataset.f; renderFeed(); }));
+}
+
+function renderEmpty() {
+  view.innerHTML = `
+    <section class="empty-hero">
+      <div class="empty-inner">
+        ${logoMark(64)}
+        <h1>Deine Touren. In 3D.</h1>
+        <p>Importiere GPX- oder TCX-Dateien aus Garmin, Komoot, Alpenverein aktiv oder Strava oder zeichne direkt auf. Danach spielst du jede Aktivität auf einer 3D-Satellitenkarte ab.</p>
+        <div class="empty-actions">
+          <button class="btn primary lg" data-act="import">${icon('upload', 20)}GPX/TCX importieren</button>
+          <button class="btn lg" data-act="demo">${icon('mountain', 20)}Demo-Touren laden</button>
+        </div>
+        <p class="hint">Dateien kannst du auch einfach auf die Seite ziehen.</p>
+      </div>
+    </section>`;
   view.querySelector('[data-act=import]').onclick = () => $('#file-input').click();
+  view.querySelector('[data-act=demo]').onclick = (e) => loadDemos(e.currentTarget);
 }
 
 function cardHTML(a) {
@@ -245,7 +320,7 @@ function cardHTML(a) {
   return `
     <a class="card" href="#/activity/${encodeURIComponent(a.id)}">
       <div class="card-head">
-        <span class="sport-badge" style="--c:${s.color}">${s.icon}</span>
+        ${sportBadge(a.sport)}
         <div class="card-titles">
           <div class="card-title">${esc(a.name)}</div>
           <div class="card-sub">${s.label} · ${fmtDateTime(a.startTime)}</div>
@@ -253,116 +328,113 @@ function cardHTML(a) {
       </div>
       <div class="card-body">
         <div class="card-stats">
-          <div><label>Distanz</label><b>${fmtDist(st.distance)}</b></div>
-          <div><label>Zeit</label><b>${fmtDuration(st.movingTime)}</b></div>
-          <div><label>${s.pace ? 'Pace' : 'Ø Tempo'}</label><b>${s.pace ? fmtPace(st.avgSpeed) : fmtSpeed(st.avgSpeed)}</b></div>
-          <div><label>Höhenmeter</label><b>${fmtEle(st.elevationGain)}</b></div>
+          ${metric('Distanz', fmtDist(st.distance))}
+          ${metric('Zeit', fmtDuration(st.movingTime))}
+          ${metric(s.pace ? 'Ø Pace' : 'Ø Tempo', paceOrSpeed(s, st.avgSpeed))}
+          ${metric('Aufstieg', fmtEle(st.elevationGain))}
         </div>
-        <div class="card-route">${routeSVG(preview, s.color, 110)}<span class="play-hint">▶ 3D</span></div>
+        <div class="card-route">${routeSVG(preview, s.color, 100)}</div>
+        <span class="card-chev">${icon('chevron-right', 20)}</span>
       </div>
     </a>`;
 }
 
-function heroSVG() {
-  return `<svg viewBox="0 0 320 150" aria-hidden="true">
-    <defs><linearGradient id="hg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".9"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
-    <path d="M0 150 L60 80 L95 105 L150 30 L200 95 L230 70 L320 150Z" fill="url(#hg)" opacity=".35"/>
-    <path d="M0 150 L60 80 L95 105 L150 30 L200 95 L230 70 L320 150" fill="none" stroke="var(--accent)" stroke-width="2"/>
-    <path d="M40 140 C70 120 80 110 100 112 S130 70 150 34" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="6 6" stroke-linecap="round"/>
-    <circle cx="150" cy="32" r="6" fill="#fff"/><circle cx="150" cy="32" r="12" fill="#fff" opacity=".25"/>
-  </svg>`;
-}
-
 // ---------------- Detail mit 3D-Wiedergabe ----------------
+const PLAY = '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.8l11-7.2c.6-.4.6-1.2 0-1.6l-11-7.2c-.7-.5-1.6 0-1.6.8z" fill="currentColor"/></svg>';
+const PAUSE = '<svg viewBox="0 0 24 24" width="24" height="24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/></svg>';
+
 async function renderDetail(id) {
   const act = await db.get(id);
-  if (!act) { view.innerHTML = '<section class="empty"><h1>Aktivität nicht gefunden</h1><a class="btn" href="#/">Zurück</a></section>'; return; }
+  if (!act) { view.innerHTML = `<section class="page"><h1>Aktivität nicht gefunden</h1><p><a class="btn" href="#/">Zur Übersicht</a></p></section>`; return; }
   document.body.dataset.view = 'detail';
   const s = sportOf(act.sport);
   const an = analyze(act.points, s.speed);
   const st = an.summary;
   const hasHr = act.points.some((p) => p.hr);
+  $('#page-title').textContent = act.name;
 
   view.innerHTML = `
     <section class="detail">
       <div class="map-wrap">
         <div id="map"></div>
-        <div class="hud" id="hud">
-          <div><label>Zeit</label><b data-h="time">0:00</b></div>
-          <div><label>Distanz</label><b data-h="dist">0 m</b></div>
-          <div><label>Höhe</label><b data-h="ele">–</b></div>
-          <div><label>${s.pace ? 'Pace' : 'Tempo'}</label><b data-h="speed">–</b></div>
-          <div><label>Steigung</label><b data-h="grade">–</b></div>
-          ${hasHr ? '<div><label>Puls</label><b data-h="hr">–</b></div>' : ''}
+        <div class="hud ovl" id="hud">
+          ${metric('Zeit', '0:00', '', 'data-h="time"')}
+          ${metric('Distanz', '0 m', '', 'data-h="dist"')}
+          ${metric('Höhe', '–', '', 'data-h="ele"')}
+          ${metric(s.pace ? 'Pace' : 'Tempo', '–', '', 'data-h="speed"')}
+          ${metric('Steigung', '–', '', 'data-h="grade"')}
+          ${hasHr ? metric('Puls', '–', '', 'data-h="hr"') : ''}
         </div>
         <div class="map-tools">
           <select id="sel-basemap" title="Kartenstil">${Object.entries(BASEMAPS).map(([k, v]) => `<option value="${k}" ${prefs.basemap === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <select id="sel-color" title="Spur einfärben">${Object.entries(COLOR_MODES).filter(([k]) => k !== 'hr' || hasHr).map(([k, v]) => `<option value="${k}" ${prefs.color === k ? 'selected' : ''}>Spur: ${v}</option>`).join('')}</select>
-          <label class="exag" title="Gelände-Überhöhung">⛰ <input type="range" id="exag" min="1" max="3" step="0.1" value="${prefs.exag}"><span id="exag-v">${prefs.exag.toFixed(1)}×</span></label>
-          <div class="legend" id="legend" hidden></div>
+          <label class="exag ovl" title="Gelände-Überhöhung">${icon('mountain', 16)}<input type="range" id="exag" min="1" max="3" step="0.1" value="${prefs.exag}"><span id="exag-v">${prefs.exag.toFixed(1)}×</span></label>
+          <div class="legend ovl" id="legend" hidden></div>
         </div>
-        <div class="loading" id="map-loading"><span class="spinner"></span>Lade 3D-Gelände…</div>
-        <div class="player">
-          <button class="play-btn" id="btn-play" aria-label="Abspielen">${iconPlay()}</button>
+        <div class="loading ovl" id="map-loading"><span class="spinner"></span>Lade 3D-Gelände …</div>
+        <div class="player ovl">
+          <button class="play-btn" id="btn-play" aria-label="Abspielen">${PLAY}</button>
           <div class="player-mid">
             <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Zeitleiste">
             <div class="player-row">
-              <span id="clock" class="mono">0:00 / ${fmtDuration(st.duration)}</span>
+              <span id="clock" class="clock">0:00 / ${fmtDuration(st.duration)}</span>
               <div class="player-opts">
                 <select id="sel-cam" title="Kamera">
-                  <option value="follow">🎥 Verfolgen</option>
-                  <option value="orbit">🔄 Orbit</option>
-                  <option value="overview">🗺 Übersicht</option>
-                  <option value="free">✋ Frei</option>
+                  <option value="follow">Verfolgen</option>
+                  <option value="orbit">Orbit</option>
+                  <option value="overview">Übersicht</option>
+                  <option value="free">Frei</option>
                 </select>
                 <select id="sel-rate" title="Geschwindigkeit">${Player.RATES.map((r) => `<option value="${r}">${r}×</option>`).join('')}</select>
-                <button class="btn sm ghost" id="btn-video" title="Wiedergabe als Video aufnehmen">⏺ Video</button>
+                <button class="btn sm" id="btn-video" title="Wiedergabe als Video aufnehmen">${icon('video', 16)}Video</button>
               </div>
             </div>
           </div>
         </div>
       </div>
       <aside class="side">
-        <a href="#/" class="back">← Alle Aktivitäten</a>
-        <div class="title-row">
-          <span class="sport-badge lg" style="--c:${s.color}">${s.icon}</span>
-          <div>
-            <h1>${esc(act.name)}</h1>
-            <div class="muted">${s.label} · ${fmtDate(act.startTime)}${an.hasTime ? ', ' + new Date(act.startTime).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : ''}</div>
+        <div class="side-head">
+          <a href="#/" class="back">${icon('arrow-left', 16)}Übersicht</a>
+          <div class="title-row">
+            ${sportBadge(act.sport, 'lg')}
+            <div>
+              <h1>${esc(act.name)}</h1>
+              <div class="muted">${s.label} · ${fmtDate(act.startTime)}${an.hasTime ? ', ' + new Date(act.startTime).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : ''}</div>
+            </div>
           </div>
+          ${act.description ? `<p class="desc">${esc(act.description)}</p>` : ''}
         </div>
-        ${act.description ? `<p class="desc">${esc(act.description)}</p>` : ''}
-        <div class="stats-grid">
-          <div class="big"><label>Distanz</label><b>${fmtDist(st.distance)}</b></div>
-          <div class="big"><label>Bewegungszeit</label><b>${fmtDuration(st.movingTime)}</b></div>
-          <div class="big"><label>Höhenmeter</label><b>${fmtEle(st.elevationGain)}</b></div>
-          <div><label>${s.pace ? 'Ø Pace' : 'Ø Tempo'}</label><b>${s.pace ? fmtPace(st.avgSpeed) : fmtSpeed(st.avgSpeed)}</b></div>
-          <div><label>Gesamtzeit</label><b>${fmtDuration(st.duration)}</b></div>
-          <div><label>Abstieg</label><b>${fmtEle(st.elevationLoss)}</b></div>
-          <div><label>Höchster Punkt</label><b>${fmtEle(st.maxEle)}</b></div>
-          <div><label>Tiefster Punkt</label><b>${fmtEle(st.minEle)}</b></div>
-          <div><label>Max. Tempo</label><b>${fmtSpeed(st.maxSpeed)}</b></div>
-          ${st.avgHr ? `<div><label>Ø Puls</label><b>${st.avgHr} bpm</b></div><div><label>Max. Puls</label><b>${st.maxHr} bpm</b></div>` : ''}
-        </div>
-        ${an.hasTime ? '' : '<p class="hint">Diese Datei enthält keine Zeitstempel – Zeiten wurden aus einem typischen Tempo geschätzt.</p>'}
-        <div class="panel flat">
-          <h3>Höhenprofil <small>klicken/ziehen zum Spulen</small></h3>
+        <div class="side-body">
+          <div class="primary-stats">
+            ${metric('Distanz', fmtDist(st.distance))}
+            ${metric('Zeit', fmtDuration(st.movingTime))}
+            ${metric('Aufstieg', fmtEle(st.elevationGain))}
+          </div>
+          <div class="stat-table">
+            <div>${s.pace ? 'Ø Pace' : 'Ø Tempo'}<b>${mv(paceOrSpeed(s, st.avgSpeed))}</b></div>
+            <div>Gesamtzeit<b>${fmtDuration(st.duration)}</b></div>
+            <div>Abstieg<b>${mv(fmtEle(st.elevationLoss))}</b></div>
+            <div>Max. Tempo<b>${mv(fmtSpeed(st.maxSpeed))}</b></div>
+            <div>Höchster Punkt<b>${mv(fmtEle(st.maxEle))}</b></div>
+            <div>Tiefster Punkt<b>${mv(fmtEle(st.minEle))}</b></div>
+            ${st.avgHr ? `<div>Ø Puls<b>${st.avgHr}<small>bpm</small></b></div><div>Max. Puls<b>${st.maxHr}<small>bpm</small></b></div>` : ''}
+          </div>
+          ${an.hasTime ? '' : '<p class="hint">Diese Datei enthält keine Zeitstempel. Die Zeiten sind aus einem typischen Tempo geschätzt.</p>'}
+          <div class="section-title"><h2>Höhenprofil</h2><small>Klicken oder ziehen zum Spulen</small></div>
           <canvas id="profile" class="profile"></canvas>
-        </div>
-        ${an.splits.length > 1 ? `
-        <div class="panel flat">
-          <h3>Splits</h3>
+          ${an.splits.length > 1 ? `
+          <div class="section-title"><h2>Splits</h2></div>
           <table class="splits">
             <thead><tr><th>km</th><th>${s.pace ? 'Pace' : 'Tempo'}</th><th></th><th>Höhe</th></tr></thead>
             <tbody>${splitsHTML(an.splits, s)}</tbody>
-          </table>
-        </div>` : ''}
-        <div class="actions">
-          <button class="btn" data-act="edit">✎ Bearbeiten</button>
-          <button class="btn" data-act="gpx">⬇ GPX</button>
-          <button class="btn" data-act="watch" title="Diese Strecke als Tour zur Navigation an die Uhr senden">⌚ An Uhr</button>
-          <button class="btn" data-act="dem" title="Höhenwerte aus dem Geländemodell neu berechnen">⛰ Höhen korrigieren</button>
-          <button class="btn danger ghost" data-act="delete">🗑 Löschen</button>
+          </table>` : ''}
+          <div class="action-row">
+            <button class="btn sm" data-act="edit">${icon('pencil', 16)}Bearbeiten</button>
+            <button class="btn sm" data-act="gpx">${icon('download', 16)}GPX</button>
+            <button class="btn sm" data-act="watch" title="Diese Strecke als Tour an die Uhr senden">${icon('device-watch', 16)}An Uhr senden</button>
+            <button class="btn sm" data-act="dem" title="Höhenwerte aus dem Geländemodell neu berechnen">${icon('mountain', 16)}Höhen korrigieren</button>
+            <button class="btn sm ghost danger" data-act="delete">${icon('trash', 16)}Löschen</button>
+          </div>
         </div>
       </aside>
     </section>`;
@@ -376,18 +448,18 @@ async function renderDetail(id) {
   let scrubbing = false;
 
   const onUpdate = (state) => {
-    hud.time.textContent = fmtDuration(state.time);
-    hud.dist.textContent = fmtDist(state.dist);
-    hud.ele.textContent = fmtEle(state.ele);
-    hud.speed.textContent = s.pace ? fmtPace(state.speed) : fmtSpeed(state.speed);
-    hud.grade.textContent = `${(state.grade * 100).toFixed(0)} %`;
+    hud.time.innerHTML = mv(fmtDuration(state.time));
+    hud.dist.innerHTML = mv(fmtDist(state.dist));
+    hud.ele.innerHTML = mv(fmtEle(state.ele));
+    hud.speed.innerHTML = mv(paceOrSpeed(s, state.speed));
+    hud.grade.innerHTML = mv(`${(state.grade * 100).toFixed(0)} %`);
     if (hud.hr) hud.hr.textContent = state.hr ? `${Math.round(state.hr)}` : '–';
     clock.textContent = `${fmtDuration(state.time)} / ${fmtDuration(st.duration)}`;
     if (!scrubbing) scrub.value = Math.round(state.progress * 1000);
     profile?.setCursor(state.dist);
   };
   const setPlayIcon = (playing) => {
-    btnPlay.innerHTML = playing ? iconPause() : iconPlay();
+    btnPlay.innerHTML = playing ? PAUSE : PLAY;
     btnPlay.setAttribute('aria-label', playing ? 'Pause' : 'Abspielen');
   };
 
@@ -419,14 +491,13 @@ async function renderDetail(id) {
     const g = player?.setColorMode(prefs.color);
     const lg = $('#legend');
     if (!g) { lg.hidden = true; return; }
-    const unit = { speed: (v) => (s.pace ? fmtPace(v) : fmtSpeed(v)), grade: (v) => `${Math.round(v * 100)} %`, ele: fmtEle, hr: (v) => `${Math.round(v)} bpm` }[prefs.color];
+    const unit = { speed: (v) => paceOrSpeed(s, v), grade: (v) => `${Math.round(v * 100)} %`, ele: fmtEle, hr: (v) => `${Math.round(v)} bpm` }[prefs.color];
     lg.hidden = false;
     lg.innerHTML = `<span>${unit(g.lo)}</span><i></i><span>${unit(g.hi)}</span>`;
   }
 
   const togglePlay = () => {
     if (!player) return;
-    // Kamera-Auswahl übernehmen (anfangs zeigt die Karte die Übersicht, „Verfolgen“ ist vorgewählt)
     if (!player.playing && player.camMode !== $('#sel-cam').value) player.camMode = $('#sel-cam').value;
     setPlayIcon(player.toggle());
   };
@@ -442,11 +513,14 @@ async function renderDetail(id) {
     $('#exag-v').textContent = `${prefs.exag.toFixed(1)}×`;
     setExaggeration(map, prefs.exag);
   };
-  $('#btn-video').onclick = () => {
+  const videoBtn = $('#btn-video');
+  videoBtn.onclick = () => {
     if (!player) return;
     if (recorderStop) { recorderStop(); return; }
-    recorderStop = startVideo(map, act, player, () => { recorderStop = null; $('#btn-video').classList.remove('rec'); $('#btn-video').textContent = '⏺ Video'; setPlayIcon(false); });
-    if (recorderStop) { $('#btn-video').classList.add('rec'); $('#btn-video').textContent = '■ Stopp'; setPlayIcon(true); }
+    recorderStop = startVideo(map, act, player, () => {
+      recorderStop = null; videoBtn.classList.remove('rec'); videoBtn.innerHTML = `${icon('video', 16)}Video`; setPlayIcon(false);
+    });
+    if (recorderStop) { videoBtn.classList.add('rec'); videoBtn.innerHTML = `${icon('player-stop', 16)}Stopp`; setPlayIcon(true); }
   };
 
   const onKey = (e) => {
@@ -457,8 +531,9 @@ async function renderDetail(id) {
   };
   document.addEventListener('keydown', onKey);
 
-  view.querySelector('.actions').addEventListener('click', async (e) => {
-    const a = e.target.closest('[data-act]')?.dataset.act;
+  view.querySelector('.action-row').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    const a = btn?.dataset.act;
     if (a === 'gpx') download(`${fileName(act.name)}.gpx`, toGPX(act));
     if (a === 'delete' && await confirmDialog(`„${act.name}“ wirklich löschen?`)) {
       await db.remove(act.id); toast('Aktivität gelöscht'); location.hash = '#/';
@@ -466,16 +541,17 @@ async function renderDetail(id) {
     if (a === 'edit') editDialog(act);
     if (a === 'watch') {
       const r = await createRoute({ name: act.name, sport: act.sport, points: act.points.map((p) => ({ ...p })), source: 'activity' });
-      if (!watchConf.ok) { toast('Tour gespeichert – bitte zuerst die Uhr koppeln.'); location.hash = '#/uhr'; return; }
-      try { await sendRoute(r); toast('An Uhr gesendet – jetzt auf der Uhr synchronisieren', 'ok'); }
+      if (!watchConf.ok) { toast('Tour gespeichert. Bitte zuerst die Uhr koppeln.'); location.hash = '#/uhr'; return; }
+      try { await sendRoute(r); toast('An die Uhr gesendet. Jetzt auf der Uhr synchronisieren.', 'ok'); }
       catch (err) { toast(err.message, 'error'); }
     }
     if (a === 'dem') {
-      e.target.disabled = true; e.target.textContent = 'Berechne…';
+      const label = btn.innerHTML;
+      btn.disabled = true; btn.textContent = 'Berechne …';
       const ok = await fillElevations(act.points, { overwrite: true }).catch(() => false);
-      if (!ok) { toast('Geländemodell nicht erreichbar.', 'error'); e.target.disabled = false; e.target.textContent = '⛰ Höhen korrigieren'; return; }
+      if (!ok) { toast('Geländemodell nicht erreichbar.', 'error'); btn.disabled = false; btn.innerHTML = label; return; }
       act.stats = analyze(act.points, s.speed).summary;
-      await db.put(act); toast('Höhen aus Geländemodell übernommen', 'ok'); route();
+      await db.put(act); toast('Höhen aus dem Geländemodell übernommen', 'ok'); route();
     }
   });
 
@@ -492,9 +568,9 @@ function splitsHTML(splits, s) {
   return splits.map((x, i) => {
     const v = speeds[i];
     return `<tr><td>${Number.isInteger(x.km) ? x.km : x.km.toFixed(1).replace('.', ',')}</td>
-      <td class="mono">${s.pace ? fmtPace(v) : fmtSpeed(v)}</td>
+      <td>${paceOrSpeed(s, v)}</td>
       <td class="bar-cell"><i style="width:${Math.round((v / max) * 100)}%;background:${s.color}"></i></td>
-      <td class="mono ${x.eleDiff >= 0 ? 'up' : 'down'}">${x.eleDiff >= 0 ? '+' : ''}${Math.round(x.eleDiff)} m</td></tr>`;
+      <td class="${x.eleDiff >= 0 ? 'up' : 'down'}">${x.eleDiff >= 0 ? '+' : ''}${Math.round(x.eleDiff)} m</td></tr>`;
   }).join('');
 }
 
@@ -542,7 +618,7 @@ function startVideo(map, act, player, onDone) {
   if (player.camMode === 'overview' || player.camMode === 'free') player.camMode = 'follow';
   player.play();
   rec.start(500);
-  toast('Aufnahme läuft – endet automatisch am Ziel');
+  toast('Aufnahme läuft und endet automatisch am Ziel');
   let stopped = false;
   return () => {
     if (stopped) return; stopped = true;
@@ -552,9 +628,6 @@ function startVideo(map, act, player, onDone) {
     onDone();
   };
 }
-
-const iconPlay = () => '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>';
-const iconPause = () => '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z" fill="currentColor"/></svg>';
 
 // ---------------- Aufzeichnen ----------------
 const recorder = new Recorder();
@@ -566,15 +639,18 @@ async function renderRecord() {
       <div class="map-wrap"><div id="map"></div></div>
       <div class="rec-panel">
         <div class="rec-status" id="rec-status"></div>
-        <div class="rec-stats">
-          <div class="big"><label>Zeit</label><b id="r-time" class="mono">0:00</b></div>
-          <div><label>Distanz</label><b id="r-dist">0,00 km</b></div>
-          <div><label id="r-speed-l">Pace</label><b id="r-speed">–</b></div>
-          <div><label>Höhe</label><b id="r-ele">–</b></div>
+        <div class="rec-fields">
+          ${metric('Zeit', '0:00', 'full', 'id="r-time"')}
+          ${metric('Distanz', '0 m', '', 'id="r-dist"')}
+          ${metric('<span id="r-speed-l">Ø Pace</span>', '–', '', 'id="r-speed"')}
+          ${metric('Höhe', '–', '', 'id="r-ele"')}
+          ${metric('GPS-Genauigkeit', '–', '', 'id="r-acc"')}
         </div>
-        <label class="field inline" id="r-sport-wrap">Sportart <select id="r-sport">${sportOptions(recorder.state.sport)}</select></label>
-        <div class="rec-buttons" id="rec-buttons"></div>
-        <p class="hint">Hinweis: Browser zeichnen nur zuverlässig auf, solange die Seite geöffnet und der Bildschirm an ist. Für lange Touren eignet sich die Aufzeichnung mit Uhr/Handy-App und anschließender GPX-Import.</p>
+        <div class="rec-controls">
+          <label class="field" id="r-sport-wrap" style="margin:0">Sportart<select id="r-sport">${sportOptions(recorder.state.sport)}</select></label>
+          <div class="rec-buttons" id="rec-buttons"></div>
+          <p class="hint">Browser zeichnen nur zuverlässig auf, solange die Seite offen und der Bildschirm an ist. Für lange Touren eignet sich die Uhr-App oder ein GPX-Import.</p>
+        </div>
       </div>
     </section>`;
 
@@ -583,42 +659,42 @@ async function renderRecord() {
   map.on('load', () => {
     setBasemap(map, prefs.basemap); setExaggeration(map, prefs.exag);
     map.addSource('rec', { type: 'geojson', data: line([]) });
-    map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff6b4a', 'line-width': 5 } });
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1a8fe3';
+    map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 5 } });
     update(recorder);
   });
   function line(pts) { return { type: 'Feature', geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } }; }
 
-  // Position schon vor dem Start anzeigen
   let previewWatch = null;
   if ('geolocation' in navigator && recorder.state.status === 'idle') {
     previewWatch = navigator.geolocation.watchPosition((pos) => {
-      recorder.current = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
+      recorder.current = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy, ele: pos.coords.altitude };
       update(recorder);
-    }, (err) => { recorder.error = err.code === 1 ? 'Standortzugriff verweigert – bitte erlauben, um aufzuzeichnen.' : null; update(recorder); }, { enableHighAccuracy: true });
+    }, (err) => { recorder.error = err.code === 1 ? 'Standortzugriff verweigert. Bitte im Browser erlauben.' : null; update(recorder); }, { enableHighAccuracy: true });
   }
 
   function update(r) {
     const st = r.state;
     const sp = sportOf(st.status === 'idle' ? $('#r-sport')?.value : st.sport);
-    $('#r-time').textContent = fmtDuration(r.elapsed);
-    $('#r-dist').textContent = fmtDist(st.distance);
+    $('#r-time').innerHTML = mv(fmtDuration(r.elapsed));
+    $('#r-dist').innerHTML = mv(fmtDist(st.distance));
     const avg = r.elapsed > 0 ? st.distance / r.elapsed : 0;
     $('#r-speed-l').textContent = sp.pace ? 'Ø Pace' : 'Ø Tempo';
-    $('#r-speed').textContent = sp.pace ? fmtPace(avg) : fmtSpeed(avg);
-    $('#r-ele').textContent = fmtEle(r.current?.ele ?? st.points.at(-1)?.ele);
+    $('#r-speed').innerHTML = mv(paceOrSpeed(sp, avg));
+    $('#r-ele').innerHTML = mv(fmtEle(r.current?.ele ?? st.points.at(-1)?.ele));
+    $('#r-acc').innerHTML = r.current?.acc ? mv(`±${Math.round(r.current.acc)} m`) : '–';
     $('#r-sport-wrap').hidden = st.status !== 'idle';
     const status = $('#rec-status');
-    status.className = `rec-status ${st.status}`;
-    status.textContent = r.error || ({ idle: r.current ? `GPS bereit (±${Math.round(r.current.acc)} m)` : 'Suche GPS…', recording: '● Aufnahme läuft', paused: 'Pausiert' }[st.status]);
+    status.className = `rec-status ${st.status === 'idle' ? (r.current ? 'ready' : '') : st.status}`;
+    status.textContent = r.error || ({ idle: r.current ? 'GPS bereit' : 'Suche GPS-Signal …', recording: 'Aufnahme läuft', paused: 'Pausiert' }[st.status]);
     const btns = $('#rec-buttons');
-    const want = st.status;
-    if (btns.dataset.s !== want) {
-      btns.dataset.s = want;
+    if (btns.dataset.s !== st.status) {
+      btns.dataset.s = st.status;
       btns.innerHTML = {
-        idle: '<button class="btn primary xl" data-r="start">● Start</button>',
-        recording: '<button class="btn xl" data-r="pause">❚❚ Pause</button><button class="btn danger xl" data-r="finish">■ Beenden</button>',
-        paused: '<button class="btn primary xl" data-r="resume">▶ Weiter</button><button class="btn danger xl" data-r="finish">■ Beenden</button>',
-      }[want];
+        idle: `<button class="btn primary" data-r="start">${icon('player-record', 20)}Start</button>`,
+        recording: `<button class="btn" data-r="pause">${icon('player-pause', 20)}Pause</button><button class="btn danger solid" data-r="finish">${icon('player-stop', 20)}Beenden</button>`,
+        paused: `<button class="btn primary" data-r="resume">${icon('player-play', 20)}Weiter</button><button class="btn danger solid" data-r="finish">${icon('player-stop', 20)}Beenden</button>`,
+      }[st.status];
     }
     if (map.getSource('rec')) map.getSource('rec').setData(line(st.points));
     const c = r.current;
@@ -641,10 +717,8 @@ async function renderRecord() {
       }
       if (a === 'pause') recorder.pause();
       if (a === 'resume') recorder.resume();
-      if (a === 'finish') {
-        recorder.pause();
-        finishDialog();
-      }
+      if (a === 'finish') { recorder.pause(); finishDialog(); }
+      setNav('#/record', 'Aufzeichnen');
     } catch (err) { toast(err.message, 'error'); }
   });
   $('#r-sport').onchange = () => update(recorder);
@@ -668,7 +742,7 @@ function finishDialog() {
     <label class="field">Sportart<select id="f-sport">${sportOptions(st.sport)}</select></label>
     <label class="field">Beschreibung<textarea id="f-desc" rows="2"></textarea></label>
     <div class="modal-actions">
-      <button class="btn danger ghost" data-a="discard">Verwerfen</button>
+      <button class="btn ghost danger" data-a="discard">Verwerfen</button>
       <button class="btn ghost" data-a="back">Weiter aufzeichnen</button>
       <button class="btn primary" data-a="save">Speichern</button>
     </div>`,
@@ -693,8 +767,12 @@ function finishDialog() {
 }
 
 // ---------------- Start ----------------
+buildShell();
 window.addEventListener('hashchange', route);
-$('#btn-import').onclick = () => $('#file-input').click();
+window.addEventListener('themechange', () => { if (!location.hash.startsWith('#/activity')) route(); });
+const openImport = () => $('#file-input').click();
+$('#btn-import').onclick = openImport;
+$('#btn-import-m').onclick = openImport;
 $('#file-input').onchange = (e) => { importFiles(e.target.files); e.target.value = ''; };
 
 let dragDepth = 0;
@@ -709,7 +787,21 @@ window.addEventListener('drop', (e) => {
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-if (recorder.state.status !== 'idle' && location.hash !== '#/record') {
-  toast('Eine Aufzeichnung läuft noch – unter „Aufzeichnen“ fortsetzen.');
+
+// Startbildschirm: einmal pro Sitzung, mindestens 1,6 s, Tippen überspringt
+const splash = $('#splash');
+const splashStart = performance.now();
+function hideSplash() {
+  if (!splash || splash.classList.contains('hide')) return;
+  splash.classList.add('hide');
+  try { sessionStorage.setItem('hf-splash', '1'); } catch { /* egal */ }
+  setTimeout(() => splash.remove(), 700);
 }
-route();
+splash?.addEventListener('click', hideSplash);
+
+await route();
+if (recorder.state.status !== 'idle' && location.hash !== '#/record') {
+  toast('Eine Aufzeichnung läuft noch. Unter „Aufzeichnen“ fortsetzen.');
+}
+if (document.documentElement.classList.contains('no-splash')) splash?.remove();
+else setTimeout(hideSplash, Math.max(0, 1600 - (performance.now() - splashStart)));

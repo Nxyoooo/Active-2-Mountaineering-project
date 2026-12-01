@@ -1,10 +1,16 @@
 // Service Worker: App-Dateien offline verfügbar machen (Kartenkacheln werden nicht gecacht)
-const CACHE = 'hoehenflug-v2';
+const CACHE = 'hoehenflug-v3';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'icon.svg', 'manifest.webmanifest',
+  './', 'index.html', 'css/style.css', 'manifest.webmanifest',
+  'img/icon.svg', 'img/icon-192.png', 'img/matterhorn-960.jpg', 'img/matterhorn-1610.jpg',
   'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css',
-  'js/app.js', 'js/db.js', 'js/geo.js', 'js/format.js', 'js/sports.js', 'js/parsers.js',
-  'js/elevation.js', 'js/demo.js', 'js/map3d.js', 'js/charts.js', 'js/recorder.js', 'js/watch.js',
+  'vendor/fonts/inter-latin-400-normal.woff2', 'vendor/fonts/inter-latin-500-normal.woff2',
+  'vendor/fonts/inter-latin-600-normal.woff2', 'vendor/fonts/inter-latin-700-normal.woff2',
+  'vendor/fonts/barlow-semi-condensed-latin-500-normal.woff2', 'vendor/fonts/barlow-semi-condensed-latin-600-normal.woff2',
+  'vendor/fonts/barlow-semi-condensed-latin-700-normal.woff2',
+  'js/app.js', 'js/db.js', 'js/geo.js', 'js/format.js', 'js/sports.js', 'js/parsers.js', 'js/elevation.js',
+  'js/demo.js', 'js/map3d.js', 'js/charts.js', 'js/recorder.js', 'js/watch.js', 'js/icons.js', 'js/brand.js',
+  'js/theme.js', 'js/prefs.js', 'js/settings.js',
 ];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

@@ -91,13 +91,13 @@ export class ElevationProfile {
     const marker = (d, strong) => {
       const i = searchIdx(an.dist, d);
       const x = X(d), y = Y(an.ele[i]);
-      ctx.strokeStyle = strong ? '#fff' : css('--muted');
+      ctx.strokeStyle = strong ? css('--text') : css('--muted');
       ctx.setLineDash(strong ? [] : [3, 3]);
       ctx.beginPath(); ctx.moveTo(x + 0.5, t); ctx.lineTo(x + 0.5, h - b); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = strong ? this.color : '#fff';
+      ctx.fillStyle = strong ? this.color : css('--surface');
       ctx.beginPath(); ctx.arc(x, y, strong ? 5 : 4, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = css('--surface'); ctx.lineWidth = 2; ctx.stroke();
       return { i, x, y };
     };
     marker(this.cursor, true);

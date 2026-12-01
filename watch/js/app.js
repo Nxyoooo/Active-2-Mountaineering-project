@@ -4,21 +4,29 @@
   var app = $('#app');
 
   // ---------- Einstellungen ----------
-  var DEFAULTS = { gps: 'precise', hr: 'eco', alarm: 60, bright: 0.8 };
+  var DEFAULTS = { gps: 'precise', hr: 'eco', alarm: 60, bright: 0.8, accent: '#1a8fe3', routeColor: '#ff3fd2' };
   var settings = Object.assign({}, DEFAULTS, HF.storageGet('hf-settings', {}));
   var pair = HF.storageGet('hf-pair', null);
   if (!pair) { pair = HF.newPairCode(); HF.storageSet('hf-pair', pair); }
   var qs = location.search.match(/relay=([^&]+)/);
   if (qs) HF.storageSet('hf-relay', decodeURIComponent(qs[1]));
   var RELAY = (HF.storageGet('hf-relay', null) || HF_CONFIG.relayUrl).replace(/\/+$/, '');
-  function saveSettings() { HF.storageSet('hf-settings', settings); }
+  function saveSettings() { HF.storageSet('hf-settings', settings); applyAccent(); }
 
   var OPTIONS = {
     gps: [['precise', 'Genau (1 s)'], ['eco', 'Sparsam (5 s)']],
     hr: [['on', 'Dauernd'], ['eco', 'Sparsam'], ['off', 'Aus']],
     alarm: [[40, '40 m'], [60, '60 m'], [100, '100 m'], [0, 'Aus']],
-    bright: [[1, '100 %'], [0.8, '80 %'], [0.55, '55 %'], [0.35, '35 %']]
+    bright: [[1, '100 %'], [0.8, '80 %'], [0.55, '55 %'], [0.35, '35 %']],
+    accent: [['#1a8fe3', 'Gletscher'], ['#f2622e', 'Alpenglühen'], ['#23a35b', 'Lärche'], ['#d93a3a', 'Gipfelrot'], ['#dca11d', 'Gold'], ['#e8ecf1', 'Weiß']],
+    routeColor: [['#ff3fd2', 'Magenta'], ['#22d3ee', 'Cyan'], ['#facc15', 'Gelb'], ['#ff4d4d', 'Rot']]
   };
+  function applyAccent() {
+    var c = settings.accent;
+    document.documentElement.style.setProperty('--accent', c);
+    document.documentElement.style.setProperty('--accent-ink', (c === '#dca11d' || c === '#e8ecf1') ? '#0b0d10' : '#ffffff');
+  }
+  applyAccent();
   function optLabel(key) {
     var o = OPTIONS[key].filter(function (x) { return x[0] === settings[key]; })[0];
     return o ? o[1] : '';
@@ -47,11 +55,11 @@
     fn(current.arg);
   }
 
-  function list(title, items) {
+  function list(title, items, header) {
     // items: [{label, sub, action, cls}]
-    app.innerHTML = '<div class="list"><h1>' + HF.esc(title) + '</h1>' + items.map(function (it, i) {
-      return '<button class="item ' + (it.cls || '') + '" data-i="' + i + '"><span>' + it.label + '</span>' +
-        (it.sub ? '<small>' + it.sub + '</small>' : '') + '</button>';
+    app.innerHTML = '<div class="list">' + (header || '<h1>' + HF.esc(title) + '</h1>') + items.map(function (it, i) {
+      return '<button class="item ' + (it.cls || '') + (it.ic ? ' has-ic' : '') + '" data-i="' + i + '">' + (it.ic ? '<i class="item-ic">' + HF.icon(it.ic, 22) + '</i>' : '') +
+        '<span class="item-t"><span>' + it.label + '</span>' + (it.sub ? '<small>' + it.sub + '</small>' : '') + '</span></button>';
     }).join('') + '</div>';
     app.querySelectorAll('[data-i]').forEach(function (b) {
       b.onclick = function () { var it = items[+b.dataset.i]; if (it.action) it.action.call(b); };
@@ -73,15 +81,15 @@
         var pending = recs.filter(function (x) { return !x.uploaded; }).length;
         var active = r[1].filter(function (x) { return x.status === 'active'; })[0];
         var items = [];
-        if (active) items.push({ label: '▶ Tour fortsetzen', sub: HF.esc(active.name), cls: 'accent', action: function () { resume(active); } });
+        if (active) items.push({ label: 'Tour fortsetzen', sub: HF.esc(active.name), cls: 'accent', ic: 'player-play', action: function () { resume(active); } });
         items.push(
-          { label: '🗺 Touren', sub: tours.length ? tours.length + ' auf der Uhr' : 'Vom Handy senden', action: function () { go('tours'); } },
-          { label: '● Freie Aufzeichnung', sub: 'ohne Route', action: function () { startActivity(null); } },
-          { label: '⇅ Synchronisieren', sub: pending ? pending + ' Aufzeichnung(en) ausstehend' : 'Code ' + fmtPair(), action: function () { go('sync'); } },
-          { label: '🗂 Aufzeichnungen', sub: recs.length + ' gespeichert', action: function () { go('recs'); } },
-          { label: '⚙ Einstellungen', action: function () { go('settings'); } }
+          { label: 'Touren', ic: 'route', sub: tours.length ? tours.length + ' auf der Uhr' : 'Vom Handy senden', action: function () { go('tours'); } },
+          { label: 'Freie Aufzeichnung', ic: 'player-record', sub: 'ohne Route', action: function () { startActivity(null); } },
+          { label: 'Synchronisieren', ic: 'refresh', sub: pending ? pending + ' ausstehend' : 'Code ' + fmtPair(), action: function () { go('sync'); } },
+          { label: 'Aufzeichnungen', ic: 'list-details', sub: recs.length + ' gespeichert', action: function () { go('recs'); } },
+          { label: 'Einstellungen', ic: 'settings', action: function () { go('settings'); } }
         );
-        list('Höhenflug', items);
+        list('Höhenflug', items, '<div class="home-head"><img src="img/splash.jpg" alt=""><div class="hh-brand">' + HF.logoMark(34) + '<span>Höhenflug</span></div></div>');
       });
     },
 
@@ -90,11 +98,11 @@
         tours.sort(function (a, b) { return (b.receivedAt || 0) - (a.receivedAt || 0); });
         if (!tours.length) {
           list('Touren', [{ label: 'Noch keine Touren', sub: 'Auf dem Handy in Höhenflug unter „Uhr“ eine Tour senden, dann hier synchronisieren.', cls: 'info' },
-            { label: '⇅ Synchronisieren', action: function () { go('sync'); } }]);
+            { label: 'Synchronisieren', ic: 'refresh', action: function () { go('sync'); } }]);
           return;
         }
         list('Touren', tours.map(function (t) {
-          return { label: HF.esc(t.name), sub: HF.fmtDist(t.dist) + ' · ' + HF.fmtNum(t.gain) + ' Hm ↑', action: function () { go('tour', t.id); } };
+          return { label: HF.esc(t.name), ic: 'mountain', sub: HF.fmtDist(t.dist) + ' · ' + HF.fmtNum(t.gain) + ' Hm', action: function () { go('tour', t.id); } };
         }));
       });
     },
@@ -105,12 +113,12 @@
         HF.store.missingTiles(t.tiles.list).then(function (missing) {
           var est = HF.hikeTime(t.dist, t.gain, t.loss);
           var items = [
-            { label: '▶ Navigation starten', cls: 'accent', action: function () { startActivity(t); } },
-            { label: HF.fmtDist(t.dist) + ' · ' + HF.fmtNum(t.gain) + ' Hm ↑ · ' + HF.fmtNum(t.loss) + ' Hm ↓', sub: 'Gehzeit ca. ' + HF.fmtHM(est), cls: 'info' },
+            { label: 'Navigation starten', ic: 'navigation', cls: 'accent', action: function () { startActivity(t); } },
+            { label: '<span class="stat3"><b>' + HF.fmtDist(t.dist) + '</b><b>' + HF.fmtNum(t.gain) + ' m</b><b>' + HF.fmtHM(est) + '</b></span>', sub: '<span class="stat3"><i>Strecke</i><i>Aufstieg</i><i>Gehzeit</i></span>', cls: 'info' },
             missing.length
-              ? { label: '⬇ Karte laden', sub: (t.tiles.list.length - missing.length) + '/' + t.tiles.list.length + ' Kacheln offline', action: function () { downloadTiles(missing, function () { go('tour', id, true); }); } }
-              : { label: '✓ Karte offline', sub: t.tiles.list.length + ' Kacheln gespeichert', cls: 'info' },
-            { label: '🗑 Tour löschen', cls: 'danger', action: function () {
+              ? { label: 'Karte laden', ic: 'download', sub: (t.tiles.list.length - missing.length) + '/' + t.tiles.list.length + ' Kacheln offline', action: function () { downloadTiles(missing, function () { go('tour', id, true); }); } }
+              : { label: 'Karte offline', ic: 'check', sub: t.tiles.list.length + ' Kacheln gespeichert', cls: 'ok' },
+            { label: 'Tour löschen', ic: 'trash', cls: 'danger', action: function () {
               if (!confirmTap(this)) return;
               HF.store.del('tours', id).then(back);
             } }
@@ -123,7 +131,7 @@
     sync: function () {
       app.innerHTML = '<div class="center-screen"><h1>Kopplung</h1><div class="code">' + fmtPair() + '</div>' +
         '<p class="muted">Diesen Code einmalig in der Handy-App unter „Uhr“ eintragen.</p>' +
-        '<button class="btn accent" id="b-sync">Jetzt synchronisieren</button><p id="sync-msg" class="muted"></p></div>';
+        '<button class="btn accent" id="b-sync">' + HF.icon('refresh', 20) + 'Synchronisieren</button><p id="sync-msg" class="muted"></p></div>';
       $('#b-sync').onclick = function () {
         var btn = this; btn.disabled = true;
         sync(function (msg) { $('#sync-msg').textContent = msg; }).then(function (res) {
@@ -138,8 +146,8 @@
         if (!recs.length) return list('Aufzeichnungen', [{ label: 'Noch keine Aufzeichnungen', cls: 'info' }]);
         list('Aufzeichnungen', recs.map(function (r) {
           return {
-            label: HF.esc(r.name),
-            sub: new Date(r.startTime).toLocaleDateString('de-DE') + ' · ' + HF.fmtDist(r.stats.dist) + ' · ' + (r.uploaded ? '✓ übertragen' : '⏳ ausstehend'),
+            label: HF.esc(r.name), ic: r.uploaded ? 'check' : 'clock',
+            sub: new Date(r.startTime).toLocaleDateString('de-DE') + ' · ' + HF.fmtDist(r.stats.dist) + ' · ' + (r.uploaded ? 'übertragen' : 'ausstehend'),
             action: function () {
               if (!confirmTap(this, 'Nochmal tippen zum Löschen')) return;
               HF.store.del('recs', r.id).then(function () { go('recs', null, true); });
@@ -150,9 +158,10 @@
     },
 
     settings: function () {
-      var keys = [['gps', 'GPS'], ['hr', 'Puls'], ['alarm', 'Abweichungsalarm'], ['bright', 'Kartenhelligkeit']];
+      var keys = [['gps', 'GPS'], ['hr', 'Puls'], ['alarm', 'Abweichungsalarm'], ['accent', 'Akzentfarbe'], ['routeColor', 'Routenfarbe'], ['bright', 'Kartenhelligkeit']];
       var items = keys.map(function (k) {
-        return { label: k[1], sub: optLabel(k[0]), action: function () {
+        var sw = (k[0] === 'accent' || k[0] === 'routeColor') ? '<i class="sw" style="background:' + settings[k[0]] + '"></i>' : '';
+        return { label: k[1], sub: sw + optLabel(k[0]), action: function () {
           var opts = OPTIONS[k[0]];
           var i = opts.map(function (o) { return o[0]; }).indexOf(settings[k[0]]);
           settings[k[0]] = opts[(i + 1) % opts.length][0];
@@ -176,11 +185,11 @@
 
     summary: function (rec) {
       var s = rec.stats;
-      app.innerHTML = '<div class="center-screen"><h1>Gespeichert ✓</h1><div class="sum">' +
-        '<div><b>' + HF.fmtDist(s.dist) + '</b><small>Distanz</small></div>' +
-        '<div><b>' + HF.fmtDur(s.time) + '</b><small>Zeit</small></div>' +
-        '<div><b>' + HF.fmtNum(s.up) + ' m</b><small>Aufstieg</small></div>' +
-        '<div><b>' + (s.maxAlt != null ? HF.fmtNum(s.maxAlt) + ' m' : '–') + '</b><small>Höchster Punkt</small></div>' +
+      app.innerHTML = '<div class="center-screen"><div class="done-ic">' + HF.icon('check', 26, 2.5) + '</div><h1>Gespeichert</h1><div class="sum">' +
+        '<div><small>Distanz</small><b>' + HF.fmtDist(s.dist) + '</b></div>' +
+        '<div><small>Zeit</small><b>' + HF.fmtDur(s.time) + '</b></div>' +
+        '<div><small>Aufstieg</small><b>' + HF.fmtNum(s.up) + ' m</b></div>' +
+        '<div><small>Höchster Pkt.</small><b>' + (s.maxAlt != null ? HF.fmtNum(s.maxAlt) + ' m' : '–') + '</b></div>' +
         '</div><p class="muted" id="sum-msg">Übertrage ans Handy…</p><button class="btn" id="b-ok">Fertig</button></div>';
       $('#b-ok').onclick = function () { stack = []; go('home', null, true); };
       sync(function () {}, true).then(function (msg) { var m = $('#sum-msg'); if (m) m.textContent = msg; });
@@ -258,9 +267,9 @@
       }, Promise.resolve());
     }).then(function () {
       var parts = [];
-      if (!uploadOnly) parts.push(got ? got + ' neue Tour(en)' : 'Keine neuen Touren');
-      parts.push(sent ? sent + ' Aufzeichnung(en) gesendet' : (uploadOnly ? 'Nichts zu senden' : ''));
-      return parts.filter(Boolean).join(' · ') + ' ✓';
+      if (!uploadOnly) parts.push(got ? got + (got === 1 ? ' neue Tour' : ' neue Touren') : 'Keine neuen Touren');
+      parts.push(sent ? sent + (sent === 1 ? ' Aufzeichnung gesendet' : ' Aufzeichnungen gesendet') : (uploadOnly ? 'Nichts zu senden' : ''));
+      return parts.filter(Boolean).join(' · ') + '.';
     }).catch(function (e) {
       return uploadOnly ? 'Wird beim nächsten Synchronisieren gesendet.' : 'Keine Verbindung zum Relay (' + e.message + '). Ist das Handy verbunden?';
     });
@@ -279,7 +288,7 @@
     function next() {
       if (i >= total && active === 0) {
         downloading = false;
-        progress('Karte: ' + ok + '/' + total + (failed ? ' (' + failed + ' fehlgeschlagen)' : ' ✓'));
+        progress('Karte: ' + ok + '/' + total + (failed ? ' (' + failed + ' fehlgeschlagen)' : ' geladen'));
         return done && done();
       }
       while (active < HF_CONFIG.tileConcurrency && i < total) {
@@ -457,7 +466,7 @@
     var id = navigator.geolocation.watchPosition(function (p) {
       if (p.coords.accuracy < 20 && p.coords.altitude != null && b.pressure) {
         b.calibrate(p.coords.altitude); navigator.geolocation.clearWatch(id); b.stop();
-        toast('Höhe: ' + Math.round(p.coords.altitude) + ' m ✓');
+        toast('Höhe: ' + Math.round(p.coords.altitude) + ' m übernommen');
       }
     }, function () { toast('Kein GPS'); }, { enableHighAccuracy: true });
   }
@@ -468,22 +477,25 @@
     app.innerHTML =
       '<div class="page" data-p="map"><canvas id="mapc" width="360" height="360"></canvas>' +
         '<div class="m-top" id="m-top"></div><div class="m-bot" id="m-bot"></div><div class="banner" id="banner"></div></div>' +
-      '<div class="page" data-p="althr"><div class="big2">' +
-        '<div><small>Höhe</small><b id="h-alt">–</b><i id="h-up"></i></div>' +
-        '<div class="hr"><small>Puls</small><b id="h-hr">–</b><i id="h-zone"></i></div></div></div>' +
-      '<div class="page" data-p="data"><div class="grid">' +
-        '<div><small>Zeit</small><b id="d-time">0:00</b></div><div><small>Distanz</small><b id="d-dist">0 m</b></div>' +
-        '<div><small>Aufstieg</small><b id="d-up">0 m</b></div><div><small>Abstieg</small><b id="d-down">0 m</b></div>' +
-        '<div><small id="d-l5">Tempo</small><b id="d-5">–</b></div><div><small id="d-l6">Uhrzeit</small><b id="d-6">–</b></div>' +
+      '<div class="page" data-p="althr"><div class="f2">' +
+        '<div class="fld"><small>' + HF.icon('mountain', 16) + 'Höhe</small><b id="h-alt">–</b><i id="h-up"></i></div>' +
+        '<div class="fld hr"><small>' + HF.icon('heart', 16) + 'Puls</small><b id="h-hr">–</b><i id="h-zone"></i></div></div></div>' +
+      '<div class="page" data-p="data"><div class="f6">' +
+        '<div class="fld top"><small>Zeit</small><b id="d-time">0:00</b></div>' +
+        '<div class="fld"><small>Distanz</small><b id="d-dist">0 m</b></div><div class="fld"><small>Aufstieg</small><b id="d-up">0 m</b></div>' +
+        '<div class="fld"><small id="d-l5">Tempo</small><b id="d-5">–</b></div><div class="fld"><small id="d-l6">Uhrzeit</small><b id="d-6">–</b></div>' +
+        '<div class="fld bot"><small>Abstieg</small><b id="d-down">0 m</b></div>' +
       '</div></div>' +
-      '<div class="page" data-p="profile"><h2 id="p-title">Höhenprofil</h2><canvas id="profc" width="270" height="130"></canvas><div class="p-info" id="p-info"></div></div>' +
+      '<div class="page" data-p="profile"><h2 id="p-title">Höhenprofil</h2><canvas id="profc" width="270" height="120"></canvas><div class="p-info" id="p-info"></div></div>' +
       '<div class="page" data-p="ctrl"><div class="clock" id="c-clock"></div><div class="status" id="c-status"></div>' +
-        '<button class="btn accent" id="b-pause">❚❚ Pause</button><button class="btn danger" id="b-stop">■ Beenden</button></div>' +
+        '<button class="btn accent" id="b-pause">' + HF.icon('player-pause', 20) + 'Pause</button><button class="btn danger" id="b-stop">' + HF.icon('player-stop', 20) + 'Beenden</button></div>' +
       '<div class="dots">' + PAGES.map(function () { return '<i></i>'; }).join('') + '</div>';
 
     mapView = new HF.MapView($('#mapc'), function () { if (visible && act && act.page === 0) scheduleDraw(); });
     mapView.route = route;
     mapView.brightness = settings.bright;
+    mapView.routeColor = settings.routeColor;
+    mapView.trackColor = settings.accent === '#e8ecf1' ? '#2fb7ff' : settings.accent;
     mapView.zoom = HF.storageGet('hf-zoom', 15);
     if (route) mapView.fitRoute();
     mapView.setTrack(act.points);
@@ -492,7 +504,7 @@
     $('#b-stop').onclick = function () {
       var c = $('#b-stop');
       if (c.dataset.armed) {
-        app.querySelector('[data-p=ctrl]').innerHTML = '<h2>Tour beenden?</h2><button class="btn accent" id="b-save">✓ Speichern</button>' +
+        app.querySelector('[data-p=ctrl]').innerHTML = '<h2>Tour beenden?</h2><button class="btn accent" id="b-save">' + HF.icon('check', 20) + 'Speichern</button>' +
           '<button class="btn" id="b-cont">Weiter</button><button class="btn danger" id="b-discard">Verwerfen</button>';
         $('#b-save').onclick = function () { finish(true); };
         $('#b-cont').onclick = function () { buildActivityDom(); showPage(4); };
@@ -500,7 +512,7 @@
         return;
       }
       c.dataset.armed = 1; c.textContent = 'Nochmal tippen';
-      setTimeout(function () { if (c) { delete c.dataset.armed; c.textContent = '■ Beenden'; } }, 3000);
+      setTimeout(function () { if (c) { delete c.dataset.armed; c.innerHTML = HF.icon('player-stop', 20) + 'Beenden'; } }, 3000);
     };
     showPage(act.page || 0);
     clearInterval(uiTimer);
@@ -540,21 +552,21 @@
     var nav = route && act.nav;
     if (page === 'map') {
       var top = $('#m-top'), bot = $('#m-bot'), ban = $('#banner');
-      if (nav) top.innerHTML = '<b>' + HF.fmtDist(Math.max(0, route.total - nav.along)) + '</b> bis Ziel';
-      else top.innerHTML = act.fix ? '<b>' + HF.fmtDist(st.dist) + '</b>' : '<span class="blink">GPS wird gesucht…</span>';
-      bot.textContent = HF.fmtDur(t) + (act.alt != null ? ' · ' + HF.fmtNum(act.alt) + ' m' : '') + (act.status === 'paused' ? ' · PAUSE' : '');
+      if (nav) top.innerHTML = '<small>Bis Ziel</small><b>' + HF.fmtDist(Math.max(0, route.total - nav.along)) + '</b>';
+      else top.innerHTML = act.fix ? '<small>Distanz</small><b>' + HF.fmtDist(st.dist) + '</b>' : '<span class="blink">GPS wird gesucht …</span>';
+      bot.innerHTML = '<span>' + HF.fmtDur(t) + '</span>' + (act.alt != null ? '<span>' + HF.fmtNum(act.alt) + ' m</span>' : '') + (act.status === 'paused' ? '<em>Pause</em>' : '');
       if (nav && act.isOff) {
         var target = route.pointAt(nav.along);
         var brg = HF.bearing(act.fix.lat, act.fix.lon, target.lat, target.lon);
-        ban.innerHTML = '<span class="arrow" style="transform:rotate(' + Math.round(brg) + 'deg)">↑</span> Abseits · ' + HF.fmtDist(nav.off);
+        ban.innerHTML = HF.icon('alert-triangle', 18) + 'Abseits ' + HF.fmtDist(nav.off) + '<span class="arrow" style="transform:rotate(' + Math.round(brg) + 'deg)">' + HF.icon('navigation', 18) + '</span>';
         ban.style.display = '';
       } else ban.style.display = 'none';
     } else if (page === 'althr') {
       $('#h-alt').textContent = act.alt != null ? HF.fmtNum(act.alt) : '–';
-      $('#h-up').textContent = '↑ ' + HF.fmtNum(st.up) + ' m   ↓ ' + HF.fmtNum(st.down) + ' m';
+      $('#h-up').innerHTML = HF.icon('trending-up', 15) + HF.fmtNum(st.up) + ' m' + HF.icon('trending-down', 15) + HF.fmtNum(st.down) + ' m';
       $('#h-hr').textContent = act.hr ? Math.round(act.hr) : '–';
-      if (act.hr) { var z = hrZone(act.hr); $('#h-zone').textContent = z[0]; $('#h-zone').style.color = z[1]; $('#h-hr').style.color = z[1]; }
-      else $('#h-zone').textContent = settings.hr === 'off' ? 'aus' : 'misst…';
+      if (act.hr) { var z = hrZone(act.hr); $('#h-zone').textContent = 'Zone: ' + z[0]; $('#h-zone').style.color = z[1]; }
+      else $('#h-zone').textContent = settings.hr === 'off' ? 'Messung aus' : 'Misst …';
     } else if (page === 'data') {
       $('#d-time').textContent = HF.fmtDur(t);
       $('#d-dist').textContent = HF.fmtDist(st.dist);
@@ -564,7 +576,7 @@
         var left = route.total - nav.along;
         var rest = HF.hikeTime(left, nav.upLeft, nav.downLeft);
         $('#d-l5').textContent = 'Verbleibend'; $('#d-5').textContent = HF.fmtDist(left);
-        $('#d-l6').textContent = 'Ankunft ca.'; $('#d-6').textContent = HF.fmtClock(Date.now() + rest * 1000);
+        $('#d-l6').textContent = 'Ankunft'; $('#d-6').textContent = HF.fmtClock(Date.now() + rest * 1000);
       } else {
         $('#d-l5').textContent = 'Ø Tempo'; $('#d-5').textContent = t > 0 ? (st.dist / t * 3.6).toFixed(1).replace('.', ',') + ' km/h' : '–';
         $('#d-l6').textContent = 'Uhrzeit'; $('#d-6').textContent = HF.fmtClock(Date.now());
@@ -572,26 +584,26 @@
     } else if (page === 'profile') {
       var info = $('#p-info');
       if (route) {
-        HF.drawProfile($('#profc'), route.cum, route.ele, nav ? nav.along : null, '#ff3fd2');
+        HF.drawProfile($('#profc'), route.cum, route.ele, nav ? nav.along : null, settings.routeColor);
         var next = nav && route.waypoints.filter(function (w) { return w.along > nav.along + 30; })[0];
         info.innerHTML = nav
-          ? '↑ ' + HF.fmtNum(nav.upLeft) + ' m · ↓ ' + HF.fmtNum(nav.downLeft) + ' m noch' + (next ? '<br>' + HF.esc(next.name) + ' in ' + HF.fmtDist(next.along - nav.along) : '')
-          : 'Gesamt ↑ ' + HF.fmtNum(route.gain) + ' m';
+          ? '<span class="pi">' + HF.icon('trending-up', 15) + HF.fmtNum(nav.upLeft) + ' m</span><span class="pi">' + HF.icon('trending-down', 15) + HF.fmtNum(nav.downLeft) + ' m</span>' + (next ? '<div class="next">' + HF.icon('flag', 15) + HF.esc(next.name) + ' · ' + HF.fmtDist(next.along - nav.along) + '</div>' : '')
+          : 'Aufstieg gesamt ' + HF.fmtNum(route.gain) + ' m';
       } else {
         var d = [0], e = [];
         act.points.forEach(function (p, i) {
           if (i) d.push(d[i - 1] + HF.dist(act.points[i - 1][0], act.points[i - 1][1], p[0], p[1]));
           e.push(p[2] == null ? NaN : p[2]);
         });
-        HF.drawProfile($('#profc'), d, e, d[d.length - 1], '#2fb7ff');
+        HF.drawProfile($('#profc'), d, e, d[d.length - 1], settings.accent);
         info.textContent = st.maxAlt != null ? 'Höchster Punkt ' + HF.fmtNum(st.maxAlt) + ' m' : 'Noch keine Höhendaten';
       }
     } else if (page === 'ctrl') {
       $('#c-clock').textContent = HF.fmtClock(Date.now());
       var b = $('#b-pause');
-      if (b) b.textContent = act.status === 'running' ? '❚❚ Pause' : '▶ Weiter';
+      if (b && b.dataset.s !== act.status) { b.dataset.s = act.status; b.innerHTML = act.status === 'running' ? HF.icon('player-pause', 20) + 'Pause' : HF.icon('player-play', 20) + 'Weiter'; }
       HF.battery(function (lvl) {
-        var gpsTxt = { ok: 'GPS ✓' + (act.fix && act.fix.acc ? ' ±' + Math.round(act.fix.acc) + ' m' : ''), searching: 'GPS sucht…', denied: 'GPS verweigert' }[act.gpsStatus] || '';
+        var gpsTxt = { ok: 'GPS' + (act.fix && act.fix.acc ? ' ±' + Math.round(act.fix.acc) + ' m' : ' bereit'), searching: 'GPS sucht …', denied: 'GPS verweigert' }[act.gpsStatus] || '';
         var el = $('#c-status'); if (el) el.textContent = gpsTxt + (lvl != null ? ' · Akku ' + lvl + ' %' : '') + ' · ' + (settings.gps === 'eco' ? 'Sparmodus' : 'Genau');
       });
     }
@@ -640,5 +652,11 @@
     if (!visible && act) persist();
   });
 
+  // Startbildschirm: Matterhorn, 1,4 s oder bis Tippen
+  var splash = document.getElementById('splash');
+  document.getElementById('sp-brand').innerHTML = HF.logoMark(54) + '<div>Höhenflug</div>';
+  function hideSplash() { if (splash) { splash.className = 'hide'; setTimeout(function () { if (splash && splash.parentNode) splash.parentNode.removeChild(splash); splash = null; }, 450); } }
+  splash.addEventListener('click', hideSplash);
+  setTimeout(hideSplash, 1400);
   go('home');
 })();

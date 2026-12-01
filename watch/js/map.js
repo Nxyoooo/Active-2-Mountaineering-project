@@ -175,7 +175,7 @@
         if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       }
       ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 8; ctx.stroke();
-      ctx.strokeStyle = '#ff3fd2'; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.strokeStyle = this.routeColor || '#ff3fd2'; ctx.lineWidth = 4.5; ctx.stroke();
       // Start/Ziel
       dot(ctx, r.wx[0] * scale - ox, r.wy[0] * scale - oy, 6, '#22c55e');
       dot(ctx, r.wx[r.n - 1] * scale - ox, r.wy[r.n - 1] * scale - oy, 6, '#111');
@@ -191,7 +191,7 @@
         var qx = this.track[t][0] * scale - ox, qy = this.track[t][1] * scale - oy;
         if (t) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy);
       }
-      ctx.strokeStyle = '#2fb7ff'; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = this.trackColor || '#2fb7ff'; ctx.lineWidth = 3.5; ctx.stroke();
     }
     // eigene Position
     if (this.pos) {

@@ -5,30 +5,63 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Höhenflug</title>
   <meta name="description" content="Aktivitäten-Tracker mit 3D-Wiedergabe auf Satellitenkarten – für Laufen, Radfahren, Wandern und Bergsteigen.">
-  <meta name="theme-color" content="#0d1320">
+  <meta name="theme-color" content="#0c0e12">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preload" href="vendor/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="vendor/fonts/barlow-semi-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    // Theme vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    (function () {
+      var A = { gletscher: '#1a8fe3', enzian: '#4c5ff0', alpenglow: '#f2622e', laerche: '#23a35b', gipfelrot: '#d93a3a', gold: '#dca11d' };
+      var t = {}; try { t = JSON.parse(localStorage.getItem('hoehenflug-theme')) || {}; } catch (e) {}
+      var m = t.mode || 'system';
+      var dark = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      var r = document.documentElement;
+      r.dataset.theme = dark ? 'dark' : 'light';
+      r.style.setProperty('--accent', A[t.accent] || A.gletscher);
+      r.style.setProperty('--accent-ink', t.accent === 'gold' ? '#111418' : '#ffffff');
+      var seen = false; try { seen = sessionStorage.getItem('hf-splash') === '1'; } catch (e) {}
+      if (t.splash === false || seen) r.classList.add('no-splash');
+    })();
+  </script>
   <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="css/style.css">
   <script src="vendor/maplibre/maplibre-gl.js"></script>
 </head>
 <body data-view="feed">
-  <header class="topbar">
-    <a href="#/" class="brand">
-      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M2 27 L11 12 L16 19 L21 9 L30 27Z" fill="var(--accent)"/><path d="M21 9 L24.5 16 L21 14.5 L18.5 16Z" fill="#fff"/></svg>
-      <span>Höhenflug</span>
-    </a>
-    <nav class="nav">
-      <a href="#/">Aktivitäten</a>
-      <a href="#/record">● Aufzeichnen</a>
-      <a href="#/uhr">⌚ Uhr</a>
-      <button class="btn sm primary" id="btn-import">Import</button>
-    </nav>
-  </header>
-  <main id="view"></main>
+  <div class="splash" id="splash" aria-hidden="true">
+    <img src="img/matterhorn-1610.jpg" srcset="img/matterhorn-960.jpg 960w, img/matterhorn-1610.jpg 1610w" sizes="100vw" alt="">
+    <div class="splash-brand">
+      <svg class="logo-mark" width="88" height="72" viewBox="0 0 100 82"><path class="mark-lit" d="M2 82 L21 50 L28.5 37 L32 29.5 L33 22.5 L36 19.5 L37 11.5 L40 6.5 L43.5 2 L46 1 L48.5 2.6 L57 82 Z"/><path class="mark-shade" d="M48.5 2.6 L54 7.5 L60 11.5 L62.5 19 L65.5 29 L72 38.5 L77 40 L98 82 L57 82 Z"/></svg>
+      <div class="splash-word">Höhenflug</div>
+      <div class="splash-tag">Touren. In 3D.</div>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <a href="#/" class="sidebar-brand" id="brand-side"></a>
+      <nav class="sidenav" id="sidenav"></nav>
+      <div class="sidebar-foot">
+        <button class="btn primary block" id="btn-import"></button>
+      </div>
+    </aside>
+
+    <header class="appbar">
+      <a href="#/" class="appbar-brand" id="brand-top"></a>
+      <h1 class="appbar-title" id="page-title">Übersicht</h1>
+      <button class="icon-btn" id="btn-import-m" aria-label="Importieren"></button>
+    </header>
+
+    <main id="view"></main>
+
+    <nav class="tabbar" id="tabbar"></nav>
+  </div>
+
   <input type="file" id="file-input" accept=".gpx,.tcx,application/gpx+xml" multiple hidden>
-  <div class="drop-overlay"><div>GPX/TCX hier ablegen</div></div>
+  <div class="drop-overlay"><div>GPX- oder TCX-Dateien hier ablegen</div></div>
   <div id="toasts" aria-live="polite"></div>
   <div id="modal-root"></div>
   <script type="module" src="js/app.js"></script>

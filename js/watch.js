@@ -4,7 +4,8 @@ import { routesDb, db, newId } from './db.js';
 import { parseFile } from './parsers.js';
 import { analyze, haversine } from './geo.js';
 import { fillElevations } from './elevation.js';
-import { SPORTS, sportOf } from './sports.js';
+import { SPORTS, sportOf, sportBadge } from './sports.js';
+import { icon } from './icons.js';
 import { fmtDist, fmtEle, fmtDate, esc } from './format.js';
 
 const TILE_URL = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
@@ -115,38 +116,44 @@ export async function sendRoute(route) {
 
 // ---------- Ansicht ----------
 export async function renderWatch(view, { toast, createActivity, confirmDialog }) {
-  document.body.dataset.view = 'watch';
   const routes = (await routesDb.all()).sort((a, b) => b.createdAt - a.createdAt);
   view.innerHTML = `
-    <section class="watchpage">
-      <div class="panel">
-        <h3>⌚ Uhr koppeln</h3>
-        <p class="hint">Den Kopplungscode zeigt die Höhenflug-App auf der Uhr unter <b>Synchronisieren</b>.</p>
-        <label class="field">Relay-Adresse<input id="w-relay" placeholder="https://hoehenflug-relay.….workers.dev" value="${esc(watchConf.relay)}" inputmode="url" autocomplete="off"></label>
-        <label class="field">Kopplungscode der Uhr<input id="w-code" placeholder="z. B. K7PQ 2M9X" value="${esc(watchConf.code.replace(/(.{4})/, '$1 '))}" maxlength="9" autocomplete="off" autocapitalize="characters"></label>
-        <div class="row"><button class="btn primary" id="w-save">Speichern &amp; testen</button><span id="w-status" class="hint"></span></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><h3>🗺 Touren für die Uhr</h3><button class="btn sm primary" id="w-import">+ GPX importieren</button></div>
-        <details class="howto">
-          <summary>So kommt eine Tour von Alpenverein aktiv auf die Uhr</summary>
-          <ol>
-            <li>Auf <b>alpenvereinaktiv.com</b> (oder in der App) die Tour öffnen und angemeldet die <b>GPX-Datei herunterladen</b> (Download-Symbol bzw. Menü „…“ → GPX).</li>
-            <li>Hier auf <b>+ GPX importieren</b> tippen und die Datei wählen. Komoot, outdooractive, Bergfex usw. funktionieren genauso.</li>
-            <li><b>An Uhr senden</b> tippen.</li>
-            <li>Auf der Uhr: <b>Synchronisieren</b>. Die Uhr lädt Route und Kartenausschnitt und speichert beides offline. Danach funktioniert die Navigation ohne Handy und ohne Netz.</li>
-          </ol>
-        </details>
-        <input type="file" id="w-file" accept=".gpx,.tcx" multiple hidden>
-        <div class="routes" id="w-routes">
-          ${routes.length ? routes.map(routeRow).join('') : '<p class="muted">Noch keine Touren. Importiere eine GPX-Datei oder sende eine Aktivität über „⌚ An Uhr“ aus der Detailansicht.</p>'}
+    <section class="page narrow">
+      <div class="page-head"><div><div class="eyebrow">Galaxy Watch</div><h1>Uhr</h1></div></div>
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><h3>Kopplung</h3>${icon('link', 18, 'muted')}</div>
+          <div class="panel-pad" style="padding-top:4px">
+            <label class="field">Relay-Adresse<input id="w-relay" placeholder="https://hoehenflug-relay.….workers.dev" value="${esc(watchConf.relay)}" inputmode="url" autocomplete="off"></label>
+            <label class="field">Kopplungscode der Uhr<input id="w-code" placeholder="z. B. K7PQ 2M9X" value="${esc(watchConf.code.replace(/(.{4})/, '$1 '))}" maxlength="9" autocomplete="off" autocapitalize="characters"></label>
+            <p class="hint" style="margin:-4px 0 14px">Den Code zeigt die Höhenflug-App auf der Uhr unter <b>Synchronisieren</b>.</p>
+            <div class="row"><button class="btn primary" id="w-save">${icon('check', 18)}Speichern und testen</button><span id="w-status" class="hint"></span></div>
+          </div>
         </div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-head"><h3>⬇ Aufzeichnungen der Uhr</h3><button class="btn sm" id="w-pull">Abrufen</button></div>
-        <p class="hint" id="w-pull-msg">Auf der Uhr gespeicherte Touren werden beim Synchronisieren hochgeladen und hier als Aktivitäten übernommen.</p>
+        <div class="panel">
+          <div class="panel-head"><h3>Touren für die Uhr</h3><button class="btn sm primary" id="w-import">${icon('upload', 16)}GPX importieren</button></div>
+          <div class="panel-pad" style="padding-bottom:0">
+            <details class="howto">
+              <summary>So kommt eine Tour von Alpenverein aktiv auf die Uhr</summary>
+              <ol>
+                <li>Auf <b>alpenvereinaktiv.com</b> oder in der App die Tour öffnen und angemeldet die <b>GPX-Datei herunterladen</b> (Download-Symbol oder Menü „…“ → GPX).</li>
+                <li>Hier auf <b>GPX importieren</b> tippen und die Datei wählen. Komoot, outdooractive und Bergfex funktionieren genauso.</li>
+                <li><b>An Uhr senden</b> tippen.</li>
+                <li>Auf der Uhr <b>Synchronisieren</b> wählen. Die Uhr lädt Route und Kartenausschnitt und speichert beides offline. Danach funktioniert die Navigation ohne Handy und ohne Netz.</li>
+              </ol>
+            </details>
+          </div>
+          <input type="file" id="w-file" accept=".gpx,.tcx" multiple hidden>
+          <div class="routes" id="w-routes">
+            ${routes.length ? routes.map(routeRow).join('') : '<p class="hint" style="padding:0 18px 18px">Noch keine Touren. Importiere eine GPX-Datei oder sende eine Aktivität aus der Detailansicht mit „An Uhr senden“.</p>'}
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>Aufzeichnungen der Uhr</h3><button class="btn sm" id="w-pull">${icon('cloud-download', 16)}Abrufen</button></div>
+          <p class="hint panel-pad" id="w-pull-msg" style="margin:0">Auf der Uhr gespeicherte Touren werden beim Synchronisieren hochgeladen und hier als Aktivitäten übernommen.</p>
+        </div>
       </div>
     </section>`;
 
@@ -155,9 +162,9 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
     watchConf.relay = view.querySelector('#w-relay').value;
     watchConf.code = view.querySelector('#w-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!watchConf.ok) { status.textContent = 'Bitte gültige Adresse (https://…) und 8-stelligen Code eingeben.'; return; }
-    status.textContent = 'Teste…';
-    try { await relayFetch('ping'); status.textContent = '✓ Verbunden'; refreshStatus(); }
-    catch (e) { status.textContent = `✗ Relay nicht erreichbar (${e.message})`; }
+    status.textContent = 'Teste …';
+    try { await relayFetch('ping'); status.textContent = 'Verbunden'; refreshStatus(); }
+    catch (e) { status.textContent = `Relay nicht erreichbar (${e.message})`; }
   };
 
   const fileInput = view.querySelector('#w-file');
@@ -215,7 +222,7 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
         await fetch(`${watchConf.relay}/v1/${watchConf.code}/recs/${item.id}`, { method: 'DELETE' });
       }
       msg.innerHTML = imported
-        ? `✓ ${imported} Aktivität(en) übernommen. <a href="#/activity/${encodeURIComponent(last.id)}">Ansehen in 3D →</a>`
+        ? `${imported} ${imported === 1 ? 'Aktivität' : 'Aktivitäten'} übernommen. <a href="#/activity/${encodeURIComponent(last.id)}">In 3D ansehen</a>`
         : 'Keine neuen Aufzeichnungen. Auf der Uhr zuerst „Synchronisieren“ tippen.';
     } catch (err) { msg.textContent = `Fehler: ${err.message}`; }
     e.target.disabled = false;
@@ -229,7 +236,7 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
       view.querySelectorAll('[data-id]').forEach((row) => {
         const el = row.querySelector('.r-status');
         if (!el || !row.dataset.sent) return;
-        el.textContent = waiting.has(row.dataset.id) ? '⏳ wartet auf Uhr' : '✓ auf der Uhr';
+        el.textContent = waiting.has(row.dataset.id) ? 'Wartet auf die Uhr' : 'Auf der Uhr';
         el.className = `r-status ${waiting.has(row.dataset.id) ? 'wait' : 'done'}`;
       });
     } catch { /* offline */ }
@@ -238,18 +245,17 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
 }
 
 function routeRow(r) {
-  const s = sportOf(r.sport);
   const mb = Math.max(1, Math.round((r.tileCount * KB_PER_TILE) / 1024));
   return `
     <div class="route-row" data-id="${esc(r.id)}" ${r.sentAt ? 'data-sent="1"' : ''}>
-      <span class="sport-badge sm" style="--c:${s.color}">${s.icon}</span>
+      ${sportBadge(r.sport, 'sm')}
       <div class="r-main">
         <b>${esc(r.name)}</b>
-        <small>${fmtDist(r.stats.distance, 1)} · ${fmtEle(r.stats.elevationGain)} ↑ · Karte ≈ ${mb} MB${r.waypoints?.length ? ` · ${r.waypoints.length} Wegpunkte` : ''}</small>
-        <small class="r-status">${r.sentAt ? `gesendet ${fmtDate(r.sentAt)}` : 'noch nicht gesendet'}</small>
+        <small>${fmtDist(r.stats.distance, 1)} · ${fmtEle(r.stats.elevationGain)} Aufstieg · Karte ca. ${mb} MB${r.waypoints?.length ? ` · ${r.waypoints.length} Wegpunkte` : ''}</small>
+        <small class="r-status">${r.sentAt ? `Gesendet am ${fmtDate(r.sentAt)}` : 'Noch nicht gesendet'}</small>
       </div>
-      <select data-act="sport" title="Sportart">${Object.entries(SPORTS).map(([k, v]) => `<option value="${k}" ${k === r.sport ? 'selected' : ''}>${v.icon}</option>`).join('')}</select>
-      <button class="btn sm primary" data-act="send">${r.sentAt ? 'Erneut senden' : 'An Uhr senden'}</button>
-      <button class="btn sm ghost danger" data-act="del" aria-label="Löschen">🗑</button>
+      <select data-act="sport" title="Sportart">${Object.entries(SPORTS).map(([k, v]) => `<option value="${k}" ${k === r.sport ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <button class="btn sm primary" data-act="send">${icon('device-watch', 16)}${r.sentAt ? 'Erneut senden' : 'An Uhr senden'}</button>
+      <button class="icon-btn danger" data-act="del" aria-label="Löschen" title="Löschen">${icon('trash', 18)}</button>
     </div>`;
 }
