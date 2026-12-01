@@ -260,7 +260,10 @@
       var h = null;
       if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;
       else if ((e.absolute || e.type === 'deviceorientationabsolute') && e.alpha != null) h = 360 - e.alpha;
-      if (h != null) { self.gotOrient = true; self._set(h); }
+      if (h != null) {
+        if (!self.gotOrient && e.type === 'deviceorientationabsolute') window.removeEventListener('deviceorientation', self._orient);
+        self.gotOrient = true; self._set(h);
+      }
     };
   }
   Compass.prototype._set = function (h) {
@@ -286,7 +289,7 @@
         self.sensor.start(function () {
           self.sensor.setChangeListener(function (d) {
             self._set(Math.atan2(-d.x, d.y) * 180 / Math.PI);
-          }, 100);
+          }, 200);
         });
       } catch (e) { self.sensor = null; }
     }, 1500);

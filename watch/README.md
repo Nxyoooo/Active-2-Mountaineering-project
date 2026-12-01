@@ -66,6 +66,8 @@ Was die App zusätzlich automatisch macht:
 - **Vereinfachte Route:** Je Zoomstufe werden nur die sichtbar nötigen Routenpunkte gezeichnet, z. B. 121 statt 2.400 bei Zoom 15.
 - **Kacheln als Binärdaten** statt Base64: 25 % weniger Speicher und kein Umrechnen beim Anzeigen.
 - **Akkustand** wird höchstens einmal pro Minute abgefragt.
+- **Keine unnötigen Neuzeichnungen:** Bei Stillstand (z. B. Pause an der Hütte) wird die Karte gar nicht neu gezeichnet. Bei der Kompass-Drehung höchstens etwa 6-mal pro Sekunde und erst ab 3° Änderung. Anzeigen werden nur geschrieben, wenn sich ein Wert ändert.
+- **Wetter und Musik sparsam:** Die gespeicherte Vorhersage wird nur einmal eingelesen und pro Minute aufbereitet, der Musik-Player nur alle 3 Sekunden abgefragt.
 - Schwarzer Hintergrund und gedimmte Karte, denn auf AMOLED-Displays verbraucht Schwarz keinen Strom.
 
 Display-Timeout und „Always On Display“ stellst du in den Uhr-Einstellungen ein. AOD aus spart viel Akku.

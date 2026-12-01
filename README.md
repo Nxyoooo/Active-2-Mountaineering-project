@@ -83,6 +83,11 @@ Gemessen mit identischen Daten (63 Aktivitäten) im selben Browser, vorher (Stan
 | CPU-Last der 3D-Ansicht im Leerlauf | 25–29 ms/s | 1 ms/s |
 | Uhr: Zeit pro Kartenbild (2.400 Routenpunkte) | 0,33 ms | 0,22 ms |
 | Uhr: geschriebene Daten bei einer 8-h-Tour (berechnet) | 10,2 MB | 0,7 MB |
+| Web-Aufzeichnung: CPU-Last (zweite Optimierungsrunde) | 942 ms/s | 45 ms/s |
+| Web-Aufzeichnung: gerenderte Kartenbilder | 28 pro s | 2,4 pro s |
+| Uhr: Neuzeichnungen bei Kompass-Drehung (5 s) | 42 | 27 |
+| Uhr: Neuzeichnungen bei Stillstand (30 GPS-Punkte) | 30 | 0 |
+| Uhr: CPU-Zeit Steuerseite mit Wetter (10 s) | 17 ms | 3 ms |
 
 Was dahintersteckt:
 - **Datenbank aufgeteilt:** Die Übersicht lädt nur Metadaten und eine kleine Vorschau-Spur. Die GPS-Punkte kommen erst in der Detailansicht. Bestehende Daten werden beim ersten Start automatisch umgebaut.
@@ -91,6 +96,8 @@ Was dahintersteckt:
 - **Begrenzte Renderauflösung** auf Handys mit 3×-Display (2× sieht gleich scharf aus und spart über die Hälfte der Pixel).
 - **Höhenprofil zwischengespeichert:** Während der Wiedergabe wird nur noch der Cursor gezeichnet.
 - **Übersicht seitenweise:** 30 Aktivitäten, weitere auf Knopfdruck.
+- **Aufzeichnen im Browser:** Karte in 2D ohne Gelände, Spur wird nur bei neuen Punkten neu übergeben, die Karte folgt ohne Animation und erst, wenn du das mittlere Drittel verlässt. Im Hintergrund wird nichts gezeichnet.
+- **Offline-Speicher:** Kartenbibliothek, Schriften und Bilder kommen direkt aus dem Cache statt bei jedem Start erneut aus dem Netz (rund 1,5 MB weniger Download).
 
 ## Galaxy Watch als Wander-/Bergsteiger-Uhr
 

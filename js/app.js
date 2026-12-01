@@ -683,7 +683,7 @@ async function renderRecord() {
         <div class="rec-controls">
           <label class="field" id="r-sport-wrap" style="margin:0">Sportart<select id="r-sport">${sportOptions(recorder.state.sport)}</select></label>
           <div class="rec-buttons" id="rec-buttons"></div>
-          <p class="hint">Browser zeichnen nur zuverlässig auf, solange die Seite offen und der Bildschirm an ist. Für lange Touren eignet sich die Uhr-App oder ein GPX-Import.</p>
+          <p class="hint">Browser zeichnen nur zuverlässig auf, solange die Seite offen und der Bildschirm an ist. Die Karte ist beim Aufzeichnen 2D, das spart Akku. Für lange Touren eignet sich die Uhr-App oder ein GPX-Import.</p>
         </div>
       </div>
     </section>`;
@@ -704,7 +704,9 @@ async function renderRecord() {
     }, (err) => { recorder.error = err.code === 1 ? 'Standortzugriff verweigert. Bitte im Browser erlauben.' : null; update(recorder); }, { enableHighAccuracy: true });
   }
 
+  let drawnPoints = -1;
   function update(r) {
+    if (document.hidden) return; // im Hintergrund nichts zeichnen – die Aufzeichnung läuft trotzdem weiter
     const st = r.state;
     const sp = sportOf(st.status === 'idle' ? $('#r-sport')?.value : st.sport);
     $('#r-time').innerHTML = mv(fmtDuration(r.elapsed));
@@ -727,7 +729,8 @@ async function renderRecord() {
         paused: `<button class="btn primary" data-r="resume">${icon('player-play', 20)}Weiter</button><button class="btn danger solid" data-r="finish">${icon('player-stop', 20)}Beenden</button>`,
       }[st.status];
     }
-    if (map?.getSource('rec')) map.getSource('rec').setData(line(st.points));
+    // Spur nur übergeben, wenn ein neuer Punkt dazukam (sonst würde die Karte jede Sekunde neu rechnen)
+    if (map?.getSource('rec') && st.points.length !== drawnPoints) { drawnPoints = st.points.length; map.getSource('rec').setData(line(st.points)); }
     const c = r.current;
     if (c && map?.loaded()) {
       if (!meMarker) {
@@ -735,7 +738,12 @@ async function renderRecord() {
         meMarker = new window.maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
       } else meMarker.setLngLat([c.lon, c.lat]);
       if (!centered) { map.jumpTo({ center: [c.lon, c.lat], zoom: 16 }); centered = true; }
-      else if (st.status === 'recording') map.easeTo({ center: [c.lon, c.lat], duration: 600 });
+      else if (st.status === 'recording') {
+        // nur nachführen, wenn der Punkt das mittlere Drittel verlässt – ohne Animation
+        const p = map.project([c.lon, c.lat]), cv = map.getCanvas();
+        const w = cv.clientWidth, h = cv.clientHeight;
+        if (Math.abs(p.x - w / 2) > w / 6 || Math.abs(p.y - h / 2) > h / 6) map.jumpTo({ center: [c.lon, c.lat] });
+      }
     }
   }
 
@@ -758,11 +766,12 @@ async function renderRecord() {
   update(recorder);
 
   // Karte zuletzt laden – Bedienung und Messwerte stehen sofort bereit
-  try { map = await createMap($('#map'), { zoom: 15, pitch: 50 }); }
+  // Beim Aufzeichnen 2D ohne Gelände: die Karte bleibt stundenlang offen, 3D würde viel Akku kosten
+  try { map = await createMap($('#map'), { zoom: 15, pitch: 0, bearing: 0 }); }
   catch (e) { toast(e.message, 'error'); return; }
   if (token !== navToken) { map.remove(); return; }
   map.on('load', () => {
-    setBasemap(map, prefs.basemap); setExaggeration(map, prefs.exag);
+    setBasemap(map, prefs.basemap); map.setTerrain(null);
     map.addSource('rec', { type: 'geojson', data: line([]) });
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1a8fe3';
     map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 5 } });

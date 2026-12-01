@@ -590,11 +590,15 @@
   // Kompass nur bei sichtbarer Kartenseite und gewählter Option „Blickrichtung“ (spart Akku)
   function updateCompass() {
     var want = !!(settings.mapRotate && act && visible && act.page === 0 && mapView && !mapView.overview);
+    // höchstens ~6 Bilder pro Sekunde und erst ab 3° Änderung neu zeichnen
     if (!compass) compass = new HF.Compass(function (h) {
       if (!mapView) return;
-      if (Math.abs(((h - (mapView.rotation || 0) + 540) % 360) - 180) < 2) return;
+      if (Math.abs(((h - (mapView.rotation || 0) + 540) % 360) - 180) < 3) return;
+      var now = Date.now();
+      if (now - (compass.lastDraw || 0) < 160) { compass.pending = h; if (!compass.timer) compass.timer = setTimeout(function () { compass.timer = null; if (mapView && compass.pending != null) { mapView.rotation = compass.pending; compass.pending = null; compass.lastDraw = Date.now(); drawMap(); } }, 170); return; }
+      compass.lastDraw = now;
       mapView.rotation = h;
-      scheduleDraw();
+      drawMap();
     });
     if (want) compass.start();
     else { compass.stop(); if (mapView && mapView.rotation) { mapView.rotation = 0; if (act && act.page === 0) drawMap(); } }
@@ -900,40 +904,50 @@
     return p < 0.6 ? ['Locker', '#7cc4ff'] : p < 0.7 ? ['Grundlage', '#3fd07a'] : p < 0.8 ? ['Aerob', '#ffd23f'] : p < 0.9 ? ['Schwelle', '#ff9a2e'] : ['Maximal', '#ff4d5e'];
   }
 
+  // Nur schreiben, wenn sich der Wert ändert – vermeidet unnötiges Neuzeichnen im Sekundentakt
+  function setText(sel, v) {
+    var el = typeof sel === 'string' ? $(sel) : sel;
+    v = String(v);
+    if (el && el._t !== v) { el._t = v; el.textContent = v; }
+  }
+  function setHtml(el, v) {
+    if (el && el._h !== v) { el._h = v; el.innerHTML = v; }
+  }
+
   function updateUI() {
     if (!act) return;
     var st = act.stats, t = elapsed(), page = PAGES[act.page];
     var nav = route && act.nav;
     if (page === 'map') {
       var top = $('#m-top'), bot = $('#m-bot'), ban = $('#banner');
-      if (nav) top.innerHTML = '<small>Bis Ziel</small><b>' + HF.fmtDist(Math.max(0, route.total - nav.along)) + '</b>';
-      else top.innerHTML = act.fix ? '<small>Distanz</small><b>' + HF.fmtDist(st.dist) + '</b>' : '<span class="blink">GPS wird gesucht …</span>';
-      bot.innerHTML = '<span>' + HF.fmtDur(t) + '</span>' + (act.alt != null ? '<span>' + HF.fmtNum(act.alt) + ' m</span>' : '') + (act.status === 'paused' ? '<em>Pause</em>' : '');
+      if (nav) setHtml(top, '<small>Bis Ziel</small><b>' + HF.fmtDist(Math.max(0, route.total - nav.along)) + '</b>');
+      else setHtml(top, act.fix ? '<small>Distanz</small><b>' + HF.fmtDist(st.dist) + '</b>' : '<span class="blink">GPS wird gesucht …</span>');
+      setHtml(bot, '<span>' + HF.fmtDur(t) + '</span>' + (act.alt != null ? '<span>' + HF.fmtNum(act.alt) + ' m</span>' : '') + (act.status === 'paused' ? '<em>Pause</em>' : ''));
       if (nav && act.isOff) {
         var target = route.pointAt(nav.along);
         var brg = HF.bearing(act.fix.lat, act.fix.lon, target.lat, target.lon);
-        ban.innerHTML = HF.icon('alert-triangle', 18) + 'Abseits ' + HF.fmtDist(nav.off) + '<span class="arrow" style="transform:rotate(' + Math.round(brg) + 'deg)">' + HF.icon('navigation', 18) + '</span>';
+        setHtml(ban, HF.icon('alert-triangle', 18) + 'Abseits ' + HF.fmtDist(nav.off) + '<span class="arrow" style="transform:rotate(' + Math.round(brg) + 'deg)">' + HF.icon('navigation', 18) + '</span>');
         ban.style.display = '';
       } else ban.style.display = 'none';
     } else if (page === 'althr') {
-      $('#h-alt').textContent = act.alt != null ? HF.fmtNum(act.alt) : '–';
-      $('#h-up').innerHTML = HF.icon('trending-up', 15) + HF.fmtNum(st.up) + ' m' + HF.icon('trending-down', 15) + HF.fmtNum(st.down) + ' m';
-      $('#h-hr').textContent = act.hr ? Math.round(act.hr) : '–';
-      if (act.hr) { var z = hrZone(act.hr); $('#h-zone').textContent = 'Zone: ' + z[0]; $('#h-zone').style.color = z[1]; }
-      else $('#h-zone').textContent = settings.hr === 'off' ? 'Messung aus' : 'Misst …';
+      setText('#h-alt', act.alt != null ? HF.fmtNum(act.alt) : '–');
+      setHtml($('#h-up'), HF.icon('trending-up', 15) + HF.fmtNum(st.up) + ' m' + HF.icon('trending-down', 15) + HF.fmtNum(st.down) + ' m');
+      setText('#h-hr', act.hr ? Math.round(act.hr) : '–');
+      if (act.hr) { var z = hrZone(act.hr); setText('#h-zone', 'Zone: ' + z[0]); $('#h-zone').style.color = z[1]; }
+      else setText('#h-zone', settings.hr === 'off' ? 'Messung aus' : 'Misst …');
     } else if (page === 'data') {
-      $('#d-time').textContent = HF.fmtDur(t);
-      $('#d-dist').textContent = HF.fmtDist(st.dist);
-      $('#d-up').textContent = HF.fmtNum(st.up) + ' m';
-      $('#d-down').textContent = HF.fmtNum(st.down) + ' m';
+      setText('#d-time', HF.fmtDur(t));
+      setText('#d-dist', HF.fmtDist(st.dist));
+      setText('#d-up', HF.fmtNum(st.up) + ' m');
+      setText('#d-down', HF.fmtNum(st.down) + ' m');
       if (nav) {
         var left = route.total - nav.along;
         var rest = HF.hikeTime(left, nav.upLeft, nav.downLeft);
-        $('#d-l5').textContent = 'Verbleibend'; $('#d-5').textContent = HF.fmtDist(left);
-        $('#d-l6').textContent = 'Ankunft'; $('#d-6').textContent = HF.fmtClock(Date.now() + rest * 1000);
+        setText('#d-l5', 'Verbleibend'); setText('#d-5', HF.fmtDist(left));
+        setText('#d-l6', 'Ankunft'); setText('#d-6', HF.fmtClock(Date.now() + rest * 1000));
       } else {
-        $('#d-l5').textContent = 'Ø Tempo'; $('#d-5').textContent = t > 0 ? (st.dist / t * 3.6).toFixed(1).replace('.', ',') + ' km/h' : '–';
-        $('#d-l6').textContent = 'Uhrzeit'; $('#d-6').textContent = HF.fmtClock(Date.now());
+        setText('#d-l5', 'Ø Tempo'); setText('#d-5', t > 0 ? (st.dist / t * 3.6).toFixed(1).replace('.', ',') + ' km/h' : '–');
+        setText('#d-l6', 'Uhrzeit'); setText('#d-6', HF.fmtClock(Date.now()));
       }
     } else if (page === 'profile') {
       var info = $('#p-info');
@@ -944,9 +958,9 @@
           act.profDrawn = along;
         }
         var next = nav && route.waypoints.filter(function (w) { return w.along > nav.along + 30; })[0];
-        info.innerHTML = nav
+        setHtml(info, nav
           ? '<span class="pi">' + HF.icon('trending-up', 15) + HF.fmtNum(nav.upLeft) + ' m</span><span class="pi">' + HF.icon('trending-down', 15) + HF.fmtNum(nav.downLeft) + ' m</span>' + (next ? '<div class="next">' + HF.icon('flag', 15) + HF.esc(next.name) + ' · ' + HF.fmtDist(next.along - nav.along) + '</div>' : '')
-          : 'Aufstieg gesamt ' + HF.fmtNum(route.gain) + ' m';
+          : 'Aufstieg gesamt ' + HF.fmtNum(route.gain) + ' m');
       } else if (act.profDrawn !== act.points.length) {
         act.profDrawn = act.points.length;
         var d = [0], e = [];
@@ -958,9 +972,10 @@
         info.textContent = st.maxAlt != null ? 'Höchster Punkt ' + HF.fmtNum(st.maxAlt) + ' m' : 'Noch keine Höhendaten';
       }
     } else if (page === 'music') {
-      refreshMusic(app.querySelector('[data-p=music]'));
+      act.musicTick = ((act.musicTick || 0) + 1) % 3; // Player nur alle 3 s abfragen
+      if (act.musicTick === 1) refreshMusic(app.querySelector('[data-p=music]'));
     } else if (page === 'ctrl') {
-      $('#c-clock').textContent = HF.fmtClock(Date.now());
+      setText('#c-clock', HF.fmtClock(Date.now()));
       var b = $('#b-pause');
       if (b && b.dataset.s !== act.status) { b.dataset.s = act.status; b.innerHTML = act.status === 'running' ? HF.icon('player-pause', 20) + 'Pause' : HF.icon('player-play', 20) + 'Weiter'; }
       HF.battery(function (lvl) {
@@ -969,8 +984,8 @@
         var mode = { eco: 'Smart', precise: 'Genau', ultra: 'Ultra' }[settings.gps] || '';
         var el = $('#c-status');
         var wv = HF.weather.view(HF.weather.cached('tour')) || HF.weather.view(HF.weather.cached('here'));
-        if (el) el.innerHTML = HF.esc(gpsTxt + ' · ' + mode) + (lvl != null ? '<br>' + HF.icon('battery-3', 15) + ' ' + lvl + ' %' + batteryForecast(lvl) : '') +
-          (wv && wv.storm ? '<br><span class="wx-warn">' + HF.icon('cloud-storm', 15) + ' Gewitter ab ' + HF.fmtClock(wv.storm) + '</span>' : '');
+        setHtml(el, HF.esc(gpsTxt + ' · ' + mode) + (lvl != null ? '<br>' + HF.icon('battery-3', 15) + ' ' + lvl + ' %' + batteryForecast(lvl) : '') +
+          (wv && wv.storm ? '<br><span class="wx-warn">' + HF.icon('cloud-storm', 15) + ' Gewitter ab ' + HF.fmtClock(wv.storm) + '</span>' : ''));
       });
     }
   }

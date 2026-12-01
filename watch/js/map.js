@@ -110,7 +110,7 @@
       var img = new Image();
       img.onload = function () {
         if (url !== data) URL.revokeObjectURL(url);
-        c.ok = true; c.img = img; self.onNeedDraw();
+        c.ok = true; c.img = img; self.dirty = true; self.onNeedDraw();
       };
       img.onerror = function () { if (url !== data) URL.revokeObjectURL(url); };
       img.src = url;
@@ -120,6 +120,7 @@
 
   MapView.prototype.setTrack = function (points) {
     this.track = points.map(function (p) { return [HF.worldX(p[1]), HF.worldY(p[0])]; });
+    this.dirty = true;
   };
   MapView.prototype.addTrackPoint = function (lat, lon) {
     this.track.push([HF.worldX(lon), HF.worldY(lat)]);
@@ -178,6 +179,13 @@
     }
     var scale = Math.pow(2, z);
     var ox = cwx * scale - half, oy = cwy * scale - half; // Weltpixel oben links
+    // Nichts sichtbar verändert (z. B. Stillstand an der Hütte)? Dann gar nicht zeichnen.
+    var p0 = this.pos || {};
+    var sig = [Math.round(ox), Math.round(oy), z, this.overview ? 0 : Math.round(this.rotation || 0), this.track.length,
+      p0.lon != null ? Math.round(HF.worldX(p0.lon) * scale) + ',' + Math.round(HF.worldY(p0.lat) * scale) : '',
+      Math.round(p0.heading || 0), Math.round((p0.acc || 0) / 5), this.brightness, this.routeColor, this.trackColor].join('|');
+    if (sig === this.lastSig && !this.dirty) { this.stats.skipped = (this.stats.skipped || 0) + 1; return; }
+    this.lastSig = sig; this.dirty = false;
     this.stats.frames++;
 
     ctx.fillStyle = '#000';

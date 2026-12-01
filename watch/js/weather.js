@@ -30,7 +30,12 @@
   // Ortszeit der API → Zeitstempel
   function ts(str, off) { return Date.parse(str + 'Z') - off * 1000; }
 
-  function load(which) { return HF.storageGet(KEYS[which], null); }
+  // Gespeicherte Vorhersage nur einmal aus dem Speicher lesen (JSON-Parsen kostet auf der Uhr Zeit)
+  var mem = {};
+  function load(which) {
+    if (!(which in mem)) mem[which] = HF.storageGet(KEYS[which], null);
+    return mem[which];
+  }
 
   function get(which, lat, lon, ele, label) {
     return fetch(url(lat, lon, ele)).then(function (r) {
@@ -39,6 +44,7 @@
     }).then(function (d) {
       var w = { t: Date.now(), label: label, lat: lat, lon: lon, ele: ele, d: d };
       HF.storageSet(KEYS[which], w);
+      mem[which] = w;
       return w;
     });
   }
@@ -79,9 +85,19 @@
         .then(function (r) { return r.reduce(function (a, b) { return a + b; }, 0); });
     },
 
-    /** Aufbereitete Werte für die Anzeige */
+    /** Aufbereitete Werte für die Anzeige – pro Vorhersage und Minute nur einmal berechnet */
     view: function (w) {
       if (!w || !w.d || !w.d.hourly) return null;
+      var minute = Math.floor(Date.now() / 60000);
+      if (w._view && w._view.minute === minute) return w._view.v;
+      var v = build(w);
+      w._view = { minute: minute, v: v };
+      return v;
+    }
+  };
+
+  function build(w) {
+    {
       var d = w.d, off = d.utc_offset_seconds || 0, now = Date.now(), h = d.hourly, i, start = 0;
       for (i = 0; i < h.time.length; i++) if (ts(h.time[i], off) >= now - 30 * 60000) { start = i; break; }
       var hours = [];
@@ -113,5 +129,5 @@
         hours: hours, days: days, storm: storm, zeroMax: zeroMax, zeroMin: zeroMin
       };
     }
-  };
+  }
 })();

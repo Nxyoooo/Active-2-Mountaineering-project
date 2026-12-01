@@ -1,5 +1,5 @@
 // Service Worker: App-Dateien offline verfügbar machen (Kartenkacheln werden nicht gecacht)
-const CACHE = 'matterwatch-v5';
+const CACHE = 'matterwatch-v6';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'img/icon.svg', 'img/icon-192.png', 'img/matterhorn-960.jpg', 'img/matterhorn-1610.jpg',
@@ -19,7 +19,16 @@ self.addEventListener('activate', (e) => e.waitUntil(
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || e.request.method !== 'GET') return;
-  // Network first, damit Updates sofort ankommen; offline aus dem Cache
+  // Große, unveränderliche Dateien (Kartenbibliothek, Schriften, Bilder) direkt aus dem Cache –
+  // spart bei jedem Start rund 1,5 MB Download. Neue Versionen kommen über einen neuen Cache-Namen.
+  if (/\/(vendor|img)\//.test(url.pathname)) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+      return res;
+    })));
+    return;
+  }
+  // App-Code: Network first, damit Updates sofort ankommen; offline aus dem Cache
   e.respondWith(fetch(e.request).then((res) => {
     const copy = res.clone();
     caches.open(CACHE).then((c) => c.put(e.request, copy));
