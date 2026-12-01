@@ -72,6 +72,9 @@
   HF.Route = Route;
 
   // ---------- Kartenansicht ----------
+  // Gezeichnet wird nur bei neuer Position, Zoom oder nachgeladener Kachel – nie bei ausgeschaltetem
+  // Display. Die Route wird je Zoomstufe vereinfacht (Douglas-Peucker), damit lange Touren mit
+  // tausenden Punkten nicht bei jedem Bild komplett nachgezeichnet werden müssen.
   var MAXZ = 16;       // höchste gespeicherte Zoomstufe
   var cache = {};      // Kachel-Bilder (LRU)
   var order = [];
@@ -88,6 +91,8 @@
     this.overview = false;
     this.brightness = 0.8;
     this.onNeedDraw = onNeedDraw;
+    this.simple = {};     // vereinfachte Route je Zoomstufe
+    this.stats = { frames: 0 };
   }
 
   MapView.prototype.tile = function (key) {
@@ -99,9 +104,15 @@
     if (order.length > 48) { var old = order.shift(); delete cache[old]; }
     HF.store.get('tiles', key).then(function (data) {
       if (!data || !cache[key]) return;
+      // neue Kacheln liegen als Blob vor (25 % kleiner, kein Base64-Dekodieren), ältere als Data-URL
+      var url = typeof data === 'string' ? data : URL.createObjectURL(data);
       var img = new Image();
-      img.onload = function () { c.ok = true; c.img = img; self.onNeedDraw(); };
-      img.src = data;
+      img.onload = function () {
+        if (url !== data) URL.revokeObjectURL(url);
+        c.ok = true; c.img = img; self.onNeedDraw();
+      };
+      img.onerror = function () { if (url !== data) URL.revokeObjectURL(url); };
+      img.src = url;
     });
     return null;
   };
@@ -126,6 +137,34 @@
     this.ovCenter = { wx: (minX + maxX) / 2, wy: (minY + maxY) / 2 };
   };
 
+  // Douglas-Peucker: nur Punkte behalten, die bei dieser Zoomstufe mehr als 0,7 px Abweichung bringen
+  function simplify(wx, wy, scale) {
+    var n = wx.length, keep = new Uint8Array(n), out = [], i;
+    if (n < 3) { for (i = 0; i < n; i++) out.push(i); return out; }
+    var tol = 0.7 / scale, tol2 = tol * tol, stack = [0, n - 1];
+    keep[0] = keep[n - 1] = 1;
+    while (stack.length) {
+      var b = stack.pop(), a = stack.pop();
+      var ax = wx[a], ay = wy[a], dx = wx[b] - ax, dy = wy[b] - ay, l2 = dx * dx + dy * dy, maxD = -1, idx = -1;
+      for (i = a + 1; i < b; i++) {
+        var t = l2 > 0 ? ((wx[i] - ax) * dx + (wy[i] - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        var ex = ax + dx * t - wx[i], ey = ay + dy * t - wy[i], d = ex * ex + ey * ey;
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > tol2) { keep[idx] = 1; stack.push(a, idx, idx, b); }
+    }
+    for (i = 0; i < n; i++) if (keep[i]) out.push(i);
+    return out;
+  }
+  HF.simplify = simplify;
+
+  MapView.prototype._routeIdx = function (z) {
+    var key = Math.round(z * 4) / 4;
+    if (!this.simple[key]) this.simple[key] = simplify(this.route.wx, this.route.wy, Math.pow(2, key));
+    return this.simple[key];
+  };
+
   MapView.prototype.draw = function () {
     var ctx = this.ctx, S = this.size, half = S / 2;
     var z, cwx, cwy;
@@ -138,6 +177,7 @@
     }
     var scale = Math.pow(2, z);
     var ox = cwx * scale - half, oy = cwy * scale - half; // Weltpixel oben links
+    this.stats.frames++;
 
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, S, S);
@@ -152,8 +192,7 @@
         var dx = tx * ts - ox, dy = ty * ts - oy;
         var img = this.tile(zi + '/' + tx + '/' + ty);
         if (img) { ctx.drawImage(img, dx, dy, ts + 0.5, ts + 0.5); continue; }
-        // Ersatz: Ausschnitt aus gröberer Zoomstufe
-        for (var k = 1; k <= 3; k++) {
+        for (var k = 1; k <= 3; k++) { // Ersatz: Ausschnitt aus gröberer Zoomstufe
           var p = this.tile((zi - k) + '/' + (tx >> k) + '/' + (ty >> k));
           if (p) {
             var sub = 256 / (1 << k);
@@ -166,20 +205,18 @@
     ctx.globalAlpha = 1;
 
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    // geplante Route
     var r = this.route;
     if (r) {
+      var idx = this._routeIdx(z);
       ctx.beginPath();
-      for (var i = 0; i < r.n; i++) {
-        var px = r.wx[i] * scale - ox, py = r.wy[i] * scale - oy;
+      for (var i = 0; i < idx.length; i++) {
+        var px = r.wx[idx[i]] * scale - ox, py = r.wy[idx[i]] * scale - oy;
         if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       }
       ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 8; ctx.stroke();
       ctx.strokeStyle = this.routeColor || '#ff3fd2'; ctx.lineWidth = 4.5; ctx.stroke();
-      // Start/Ziel
       dot(ctx, r.wx[0] * scale - ox, r.wy[0] * scale - oy, 6, '#22c55e');
       dot(ctx, r.wx[r.n - 1] * scale - ox, r.wy[r.n - 1] * scale - oy, 6, '#111');
-      // Wegpunkte
       (r.waypoints || []).forEach(function (w) {
         dot(ctx, HF.worldX(w.lon) * scale - ox, HF.worldY(w.lat) * scale - oy, 4, '#ffd23f');
       });

@@ -1,17 +1,17 @@
-// Höhenflug-Relay: tauscht Touren (Handy → Uhr) und Aufzeichnungen (Uhr → Handy) aus.
+// Höhenflug-Relay: tauscht Touren (Handy → Uhr) sowie Aufzeichnungen und Schlafberichte (Uhr → Handy) aus.
 // Läuft als Cloudflare Worker mit einem KV-Namespace namens "KV" (kostenloser Plan reicht).
 //
 // Jede Uhr hat einen zufälligen 8-stelligen Kopplungscode ("Slot"). Wer den Code kennt,
 // kann die Daten dieses Slots lesen. Daten verfallen automatisch nach 30 Tagen.
 //
 //   GET    /v1/ping
-//   GET    /v1/:slot/:kind            Liste   (kind = tours | recs)
+//   GET    /v1/:slot/:kind            Liste   (kind = tours | recs | sleep)
 //   PUT    /v1/:slot/:kind/:id        Hochladen (Header X-Name: Anzeigename, URL-kodiert)
 //   GET    /v1/:slot/:kind/:id        Herunterladen
 //   DELETE /v1/:slot/:kind/:id        Löschen
 
 const TTL = 60 * 60 * 24 * 30;
-const MAX = { tours: 3 * 1024 * 1024, recs: 8 * 1024 * 1024 };
+const MAX = { tours: 3 * 1024 * 1024, recs: 8 * 1024 * 1024, sleep: 512 * 1024 };
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',

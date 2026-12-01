@@ -45,17 +45,32 @@ export class ElevationProfile {
     this.ro.observe(canvas);
   }
 
-  setCursor(d) { this.cursor = d; this.draw(); }
+  // Nur neu zeichnen, wenn sich der Cursor um mindestens einen halben Pixel bewegt
+  setCursor(d) {
+    const c = this.cache;
+    if (c && Math.abs((d - this.cursor) / this.total * c.plotW) < 0.5) return;
+    this.cursor = d;
+    this.draw();
+  }
 
-  draw() {
-    const { ctx, w, h } = setupCanvas(this.canvas);
+  // Statischer Teil (Raster, Beschriftung, Fläche, Linie) wird pro Größe/Theme einmal gezeichnet
+  // und zwischengespeichert – während der Wiedergabe kommt nur noch der Cursor dazu.
+  _static() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    const key = `${w}x${h}@${dpr}|${document.documentElement.dataset.theme}`;
+    if (this.cache?.key === key) return this.cache;
     const { l, r, t, b } = this.pad;
     const an = this.an, n = an.dist.length;
     const X = (d) => l + (d / this.total) * (w - l - r);
     const Y = (e) => t + (1 - (e - this.lo) / (this.hi - this.lo)) * (h - t - b);
-    ctx.clearRect(0, 0, w, h);
+    const off = document.createElement('canvas');
+    off.width = Math.max(1, Math.round(w * dpr));
+    off.height = Math.max(1, Math.round(h * dpr));
+    const ctx = off.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Raster + Achsen
     ctx.font = '11px system-ui, sans-serif';
     ctx.fillStyle = css('--muted');
     ctx.strokeStyle = css('--grid');
@@ -69,7 +84,6 @@ export class ElevationProfile {
     ctx.textAlign = 'center';
     for (let d = 0; d <= this.total; d += dStep) ctx.fillText(fmtDist(d, d >= 1000 && dStep < 1000 ? 1 : 0).replace(',0 ', ' '), X(d), h - 5);
 
-    // Fläche
     const step = Math.max(1, Math.floor(n / (w * 1.5)));
     const path = new Path2D();
     path.moveTo(X(0), Y(an.ele[0]));
@@ -82,22 +96,39 @@ export class ElevationProfile {
     ctx.fillStyle = grad; ctx.fill(area);
     ctx.strokeStyle = this.color; ctx.lineWidth = 2; ctx.stroke(path);
 
+    this.canvas.width = off.width; this.canvas.height = off.height;
+    this.cache = { key, off, w, h, dpr, area, X, Y, plotW: w - l - r, colText: css('--text'), colMuted: css('--muted'), colSurface: css('--surface') };
+    return this.cache;
+  }
+
+  draw() {
+    const c = this._static();
+    const { l, r, t, b } = this.pad;
+    const { w, h, X, Y } = c;
+    const an = this.an;
+    const ctx = this.canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.off.width, c.off.height);
+    ctx.drawImage(c.off, 0, 0);
+    ctx.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
+
     // bereits zurückgelegter Teil hervorheben
     ctx.save();
     ctx.beginPath(); ctx.rect(l, 0, X(this.cursor) - l, h); ctx.clip();
-    ctx.fillStyle = this.color + '55'; ctx.fill(area);
+    ctx.fillStyle = this.color + '55'; ctx.fill(c.area);
     ctx.restore();
 
     const marker = (d, strong) => {
       const i = searchIdx(an.dist, d);
       const x = X(d), y = Y(an.ele[i]);
-      ctx.strokeStyle = strong ? css('--text') : css('--muted');
+      ctx.strokeStyle = strong ? c.colText : c.colMuted;
+      ctx.lineWidth = 1;
       ctx.setLineDash(strong ? [] : [3, 3]);
       ctx.beginPath(); ctx.moveTo(x + 0.5, t); ctx.lineTo(x + 0.5, h - b); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = strong ? this.color : css('--surface');
+      ctx.fillStyle = strong ? this.color : c.colSurface;
       ctx.beginPath(); ctx.arc(x, y, strong ? 5 : 4, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = css('--surface'); ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = c.colSurface; ctx.lineWidth = 2; ctx.stroke();
       return { i, x, y };
     };
     marker(this.cursor, true);
@@ -161,6 +192,8 @@ export function drawWeekly(canvas, weeks) {
 /** kleine SVG-Routenvorschau für Karten im Feed */
 export function routeSVG(points, color, size = 120) {
   if (!points?.length) return '';
+  // akzeptiert {lat, lon}-Objekte oder kompakte [lat, lon]-Paare (Vorschau aus der Datenbank)
+  if (Array.isArray(points[0])) points = points.map((p) => ({ lat: p[0], lon: p[1] }));
   const lat0 = points[0].lat * Math.PI / 180;
   const xs = points.map((p) => p.lon * Math.cos(lat0)), ys = points.map((p) => -p.lat);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);

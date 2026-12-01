@@ -1,12 +1,14 @@
-/* Speicher auf der Uhr (IndexedDB): Touren, Kartenkacheln, Aufzeichnungen */
+/* Speicher auf der Uhr (IndexedDB): Touren, Kartenkacheln, Aufzeichnungen, Schlafberichte.
+ * Laufende Aufzeichnungen werden in Blöcken ('chunks') gesichert: pro Speichervorgang wird nur
+ * der letzte Block geschrieben statt der kompletten Spur – weniger Schreibzugriffe, weniger Akku. */
 (function () {
   var dbp = null;
-  var STORES = ['tours', 'tiles', 'recs'];
+  var STORES = ['tours', 'tiles', 'recs', 'chunks', 'sleep'];
 
   function open() {
     if (!dbp) {
       dbp = new Promise(function (resolve, reject) {
-        var req = indexedDB.open('hoehenflug-watch', 1);
+        var req = indexedDB.open('hoehenflug-watch', 2);
         req.onupgradeneeded = function () {
           var db = req.result;
           STORES.forEach(function (s) { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s); });

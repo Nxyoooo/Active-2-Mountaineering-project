@@ -34,26 +34,33 @@
     try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignorieren */ }
   };
 
+  // Akkustand – höchstens einmal pro Minute wirklich abfragen
+  var batt = null;
   HF.battery = function (cb) {
+    if (batt && Date.now() - batt.t < 60000) return cb(batt.level, batt.charging);
+    function done(level, charging) { batt = { t: Date.now(), level: level, charging: charging }; cb(level, charging); }
     if (hasTizen && tizen.systeminfo) {
       try {
-        tizen.systeminfo.getPropertyValue('BATTERY', function (b) { cb(Math.round(b.level * 100), b.isCharging); }, function () { cb(null); });
+        tizen.systeminfo.getPropertyValue('BATTERY', function (b) { done(Math.round(b.level * 100), b.isCharging); }, function () { cb(null); });
         return;
       } catch (e) { /* weiter */ }
     }
-    if (navigator.getBattery) navigator.getBattery().then(function (b) { cb(Math.round(b.level * 100), b.charging); });
+    if (navigator.getBattery) navigator.getBattery().then(function (b) { done(Math.round(b.level * 100), b.charging); }, function () { cb(null); });
     else cb(null);
   };
 
   // ---------- GPS ----------
-  // mode 'precise': kontinuierlich (1 s), CPU bleibt wach → genau, braucht mehr Akku
-  // mode 'eco': Tizen-Batching im Sensor-Hub (Punkt alle 5 s, Auslieferung alle 2,5 min),
-  //             die Uhr darf schlafen → deutlich sparsamer. Bei eingeschaltetem Display
-  //             wird zusätzlich live geortet, damit die Karte mitläuft.
-  function Gps(onFix, onStatus) {
+  // 'precise': kontinuierlich (1 s), CPU bleibt wach → am genauesten, braucht am meisten Akku
+  // 'eco' (Smart, Standard): Tizen-Batching im Sensor-Hub – ein Punkt alle 5 s, Auslieferung alle
+  //        2,5 min, dazwischen schläft die Uhr. Bei eingeschaltetem Display wird live geortet.
+  // 'ultra': wie Smart, aber nur ein Punkt alle 15 s und Auslieferung alle 5 min.
+  var GPS_BATCH = { eco: [5000, 150000], ultra: [15000, 300000] };
+
+  function Gps(onFix, onStatus, onBatch) {
     this.onFix = onFix;
+    this.onBatch = onBatch || null;
     this.onStatus = onStatus || function () {};
-    this.mode = 'precise';
+    this.mode = 'eco';
     this.watchId = null;
     this.hamOn = false;
     this.running = false;
@@ -82,17 +89,21 @@
   Gps.prototype._ham = function (on) {
     var self = this;
     if (!hasTizen || !tizen.humanactivitymonitor) return false;
+    var cfg = GPS_BATCH[this.mode] || GPS_BATCH.eco;
     try {
+      if (on && this.hamOn && this.hamCfg !== cfg) { tizen.humanactivitymonitor.stop('GPS'); this.hamOn = false; }
       if (on && !this.hamOn) {
         tizen.humanactivitymonitor.start('GPS', function (info) {
-          var list = (info && info.gpsInfo) || [];
-          list.forEach(function (g) {
+          var list = ((info && info.gpsInfo) || []).map(function (g) {
             var t = g.timestamp || Date.now();
             if (t < 1e11) t *= 1000; // Sekunden → ms
-            self.onFix({ lat: g.latitude, lon: g.longitude, alt: g.altitude, acc: g.errorRange, speed: g.speed, heading: null, time: t, batched: true });
+            return { lat: g.latitude, lon: g.longitude, alt: g.altitude, acc: g.errorRange, speed: g.speed, heading: null, time: t, batched: true };
           });
-        }, function () { self.onStatus('searching'); }, { callbackInterval: 150000, sampleInterval: 5000 });
+          if (!list.length) return;
+          if (self.onBatch) self.onBatch(list); else list.forEach(self.onFix);
+        }, function () { self.onStatus('searching'); }, { callbackInterval: cfg[1], sampleInterval: cfg[0] });
         this.hamOn = true;
+        this.hamCfg = cfg;
       } else if (!on && this.hamOn) {
         tizen.humanactivitymonitor.stop('GPS');
         this.hamOn = false;
@@ -113,7 +124,7 @@
   };
 
   Gps.prototype._apply = function () {
-    if (this.mode === 'eco' && this._ham(true)) {
+    if (this.mode !== 'precise' && this._ham(true)) {
       HF.cpuLock(false);
       this._watch(this.live); // nur bei sichtbarem Display live orten
     } else {
@@ -181,6 +192,8 @@
     this.pressure = null;
     this.sensor = null;
     this.calibrated = false;
+    this.live = true;
+    this.listening = false;
   }
   Baro.prototype.altFor = function (p) {
     return 44330 * (1 - Math.pow(p / this.p0, 0.1903));
@@ -192,22 +205,44 @@
     HF.storageSet('hf-p0', this.p0);
     return true;
   };
+  Baro.prototype._listen = function (on) {
+    var self = this;
+    if (!this.sensor || on === this.listening) return;
+    try {
+      if (on) {
+        this.sensor.setChangeListener(function (d) {
+          self.pressure = d.pressure;
+          self.onAlt(self.altFor(d.pressure));
+        }, 1000);
+      } else this.sensor.unsetChangeListener();
+      this.listening = on;
+    } catch (e) { /* egal */ }
+  };
   Baro.prototype.start = function () {
     var self = this;
     if (!hasTizen || !tizen.sensorservice) return false;
     try {
       this.sensor = tizen.sensorservice.getDefaultSensor('PRESSURE');
-      this.sensor.start(function () {
-        self.sensor.setChangeListener(function (d) {
-          self.pressure = d.pressure;
-          self.onAlt(self.altFor(d.pressure));
-        }, 1000);
-      });
+      this.sensor.start(function () { self._listen(self.live); });
       return true;
     } catch (e) { this.sensor = null; return false; }
   };
+  // Display aus: keine laufenden Messwerte (die CPU darf schlafen); Höhe wird dann pro GPS-Paket abgefragt
+  Baro.prototype.setLive = function (live) {
+    this.live = live;
+    this._listen(live);
+  };
+  // einmalige Abfrage → Höhe in Metern (oder null)
+  Baro.prototype.read = function (cb) {
+    var self = this;
+    if (!this.sensor) return cb(null);
+    try {
+      this.sensor.getPressureSensorData(function (d) { self.pressure = d.pressure; cb(self.altFor(d.pressure)); }, function () { cb(null); });
+    } catch (e) { cb(null); }
+  };
   Baro.prototype.stop = function () {
-    try { if (this.sensor) { this.sensor.unsetChangeListener(); this.sensor.stop(); } } catch (e) { /* egal */ }
+    this._listen(false);
+    try { if (this.sensor) this.sensor.stop(); } catch (e) { /* egal */ }
     this.sensor = null;
   };
   HF.Baro = Baro;

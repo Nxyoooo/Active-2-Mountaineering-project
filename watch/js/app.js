@@ -4,8 +4,9 @@
   var app = $('#app');
 
   // ---------- Einstellungen ----------
-  var DEFAULTS = { gps: 'precise', hr: 'eco', alarm: 60, bright: 0.8, accent: '#1a8fe3', routeColor: '#ff3fd2' };
+  var DEFAULTS = { v: 2, gps: 'eco', hr: 'eco', sleep: true, alarm: 60, bright: 0.8, accent: '#1a8fe3', routeColor: '#ff3fd2' };
   var settings = Object.assign({}, DEFAULTS, HF.storageGet('hf-settings', {}));
+  if (!settings.v || settings.v < 2) { settings.gps = 'eco'; settings.sleep = true; settings.v = 2; HF.storageSet('hf-settings', settings); } // neuer Standard: Smart-GPS
   var pair = HF.storageGet('hf-pair', null);
   if (!pair) { pair = HF.newPairCode(); HF.storageSet('hf-pair', pair); }
   var qs = location.search.match(/relay=([^&]+)/);
@@ -14,7 +15,8 @@
   function saveSettings() { HF.storageSet('hf-settings', settings); applyAccent(); }
 
   var OPTIONS = {
-    gps: [['precise', 'Genau (1 s)'], ['eco', 'Sparsam (5 s)']],
+    gps: [['eco', 'Smart (empfohlen)'], ['precise', 'Genau (1 s)'], ['ultra', 'Ultra-Sparen']],
+    sleep: [[true, 'An'], [false, 'Aus']],
     hr: [['on', 'Dauernd'], ['eco', 'Sparsam'], ['off', 'Aus']],
     alarm: [[40, '40 m'], [60, '60 m'], [100, '100 m'], [0, 'Aus']],
     bright: [[1, '100 %'], [0.8, '80 %'], [0.55, '55 %'], [0.35, '35 %']],
@@ -35,6 +37,7 @@
   // ---------- Navigation zwischen Menü-Bildschirmen ----------
   var stack = [];
   var current = null;
+  var pager = null; // {n, i, go(d)} für wischbare Seiten außerhalb einer Tour
   function go(name, arg, replace) {
     if (current && !replace) stack.push(current);
     current = { name: name, arg: arg };
@@ -50,6 +53,7 @@
     try { tizen.application.getCurrentApplication().exit(); } catch (e) { /* Browser */ }
   }
   function render() {
+    pager = null;
     var fn = SCREENS[current.name];
     app.className = 'screen-' + current.name;
     fn(current.arg);
@@ -76,8 +80,9 @@
   // ---------- Bildschirme ----------
   var SCREENS = {
     home: function () {
-      Promise.all([HF.store.all('tours'), HF.store.all('recs')]).then(function (r) {
+      Promise.all([HF.store.all('tours'), HF.store.all('recs'), HF.store.all('sleep')]).then(function (r) {
         var tours = r[0], recs = r[1].filter(function (x) { return x.status === 'done'; });
+        var night = latestNight(r[2]);
         var pending = recs.filter(function (x) { return !x.uploaded; }).length;
         var active = r[1].filter(function (x) { return x.status === 'active'; })[0];
         var items = [];
@@ -85,6 +90,7 @@
         items.push(
           { label: 'Touren', ic: 'route', sub: tours.length ? tours.length + ' auf der Uhr' : 'Vom Handy senden', action: function () { go('tours'); } },
           { label: 'Freie Aufzeichnung', ic: 'player-record', sub: 'ohne Route', action: function () { startActivity(null); } },
+          { label: 'Schlaf', ic: 'zzz', sub: night ? '<i class="sw" style="background:' + HFSleep.quality(night.score).color + '"></i>' + night.score + ' · ' + night.rating : (settings.sleep ? 'Nachts tragen' : 'Tracking aus'), action: function () { go('sleep'); } },
           { label: 'Synchronisieren', ic: 'refresh', sub: pending ? pending + ' ausstehend' : 'Code ' + fmtPair(), action: function () { go('sync'); } },
           { label: 'Aufzeichnungen', ic: 'list-details', sub: recs.length + ' gespeichert', action: function () { go('recs'); } },
           { label: 'Einstellungen', ic: 'settings', action: function () { go('settings'); } }
@@ -158,7 +164,7 @@
     },
 
     settings: function () {
-      var keys = [['gps', 'GPS'], ['hr', 'Puls'], ['alarm', 'Abweichungsalarm'], ['accent', 'Akzentfarbe'], ['routeColor', 'Routenfarbe'], ['bright', 'Kartenhelligkeit']];
+      var keys = [['gps', 'GPS'], ['hr', 'Puls'], ['sleep', 'Schlaf-Tracking'], ['alarm', 'Abweichungsalarm'], ['accent', 'Akzentfarbe'], ['routeColor', 'Routenfarbe'], ['bright', 'Kartenhelligkeit']];
       var items = keys.map(function (k) {
         var sw = (k[0] === 'accent' || k[0] === 'routeColor') ? '<i class="sw" style="background:' + settings[k[0]] + '"></i>' : '';
         return { label: k[1], sub: sw + optLabel(k[0]), action: function () {
@@ -166,6 +172,7 @@
           var i = opts.map(function (o) { return o[0]; }).indexOf(settings[k[0]]);
           settings[k[0]] = opts[(i + 1) % opts.length][0];
           saveSettings();
+          if (k[0] === 'sleep') HF.sleepRec.ensure(settings.sleep);
           go('settings', null, true);
         } };
       });
@@ -183,6 +190,24 @@
       list('Einstellungen', items);
     },
 
+    sleep: function () {
+      app.innerHTML = '<div class="center-screen"><h1>Schlaf</h1><p class="muted">Werte die Nacht aus …</p></div>';
+      refreshSleep().then(function () { return HF.store.all('sleep'); }).then(function (nights) {
+        if (current.name !== 'sleep') return;
+        nights.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+        var r = nights[nights.length - 1];
+        if (!r) {
+          var why = !settings.sleep ? 'Schlaf-Tracking ist in den Einstellungen ausgeschaltet.'
+            : !HF.sleepRec.supported() ? 'Diese Uhr unterstützt die Schlafaufzeichnung nicht.'
+              : 'Trage die Uhr heute Nacht. Morgens erscheint hier dein Schlafbericht.';
+          list('Schlaf', [{ label: 'Noch kein Bericht', sub: why, cls: 'info' }]);
+          return;
+        }
+        if (!r.seen) { r.seen = true; HF.store.put('sleep', r.date, r); }
+        sleepPages(r, nights);
+      });
+    },
+
     summary: function (rec) {
       var s = rec.stats;
       app.innerHTML = '<div class="center-screen"><div class="done-ic">' + HF.icon('check', 26, 2.5) + '</div><h1>Gespeichert</h1><div class="sum">' +
@@ -197,6 +222,116 @@
   };
 
   function fmtPair() { return pair.slice(0, 4) + ' ' + pair.slice(4); }
+
+  // ---------- Schlafbericht ----------
+  function latestNight(nights) {
+    var n = null;
+    (nights || []).forEach(function (x) { if (!n || x.date > n.date) n = x; });
+    return n && Date.now() - n.wake < 36 * 3600000 ? n : null;
+  }
+
+  /** Recorder-Daten der letzten Nacht auswerten und speichern (falls neu oder geändert) */
+  function refreshSleep() {
+    if (!settings.sleep || !HF.sleepRec.supported()) return Promise.resolve(null);
+    HF.sleepRec.ensure(true);
+    var todayKey = HFSleep.dateKey(Date.now());
+    return HF.store.all('sleep').then(function (nights) {
+      nights.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var history = nights.filter(function (n) { return n.date < todayKey; }).slice(-7);
+      return HF.sleepRec.analyzeLastNight(history).then(function (rep) {
+        if (!rep) return null;
+        var old = nights.filter(function (n) { return n.date === rep.date; })[0];
+        if (old && old.wake === rep.wake && old.asleep === rep.asleep) return old;
+        rep.uploaded = false; rep.seen = old ? old.seen : false; rep.source = 'watch';
+        return HF.store.put('sleep', rep.date, rep).then(function () { return rep; });
+      });
+    }).catch(function () { return null; });
+  }
+
+  function nightLabel(date) {
+    var d = new Date(date + 'T12:00:00');
+    return 'Nacht zum ' + d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+
+  function ring(r, size) {
+    var q = HFSleep.quality(r.score), sw = 16, rad = (size - sw) / 2, c = 2 * Math.PI * rad, m = size / 2;
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' +
+      '<circle cx="' + m + '" cy="' + m + '" r="' + rad + '" fill="none" stroke="#23282f" stroke-width="' + sw + '"/>' +
+      '<circle cx="' + m + '" cy="' + m + '" r="' + rad + '" fill="none" stroke="' + q.color + '" stroke-width="' + sw + '" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - r.score / 100)).toFixed(1) + '" transform="rotate(-90 ' + m + ' ' + m + ')"/>' +
+      '<text x="' + m + '" y="' + (m + 4) + '" text-anchor="middle" dominant-baseline="middle" class="ring-num">' + r.score + '</text></svg>';
+  }
+
+  function drawHyp(canvas, r) {
+    var ctx = canvas.getContext('2d'), W = canvas.width, Hh = canvas.height, order = ['W', 'R', 'L', 'D'];
+    var lane = Hh / 4, n = r.epochs.length, i = 0;
+    ctx.clearRect(0, 0, W, Hh);
+    ctx.strokeStyle = '#2a2f37'; ctx.lineWidth = 1;
+    for (var k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, k * lane + 0.5); ctx.lineTo(W, k * lane + 0.5); ctx.stroke(); }
+    while (i < n) {
+      var j = i;
+      while (j + 1 < n && r.epochs[j + 1] === r.epochs[i]) j++;
+      var st = r.epochs[i], y = order.indexOf(st) * lane + 3;
+      ctx.fillStyle = HFSleep.STAGES[st].color;
+      ctx.fillRect(i / n * W, y, Math.max(2, (j + 1 - i) / n * W), lane - 6);
+      i = j + 1;
+    }
+  }
+
+  // 7 Tage bis zur angezeigten Nacht; Tage ohne Bericht bleiben als flache Markierung stehen
+  function drawWeek(canvas, nights, endDate) {
+    var ctx = canvas.getContext('2d'), W = canvas.width, Hh = canvas.height, bw = W / 7, byDate = {};
+    nights.forEach(function (n) { byDate[n.date] = n; });
+    ctx.clearRect(0, 0, W, Hh);
+    ctx.textAlign = 'center';
+    for (var k = 0; k < 7; k++) {
+      var d = new Date(endDate + 'T12:00:00'); d.setDate(d.getDate() - (6 - k));
+      var n = byDate[HFSleep.dateKey(d.getTime())], x = k * bw + bw * 0.18, w = bw * 0.64;
+      if (n) {
+        var h = Math.max(4, n.score / 100 * (Hh - 40));
+        ctx.fillStyle = HFSleep.quality(n.score).color;
+        ctx.fillRect(x, Hh - 20 - h, w, h);
+        ctx.fillStyle = '#fff'; ctx.font = '600 15px Barlow, sans-serif';
+        ctx.fillText(n.score, x + w / 2, Hh - 26 - h);
+      } else {
+        ctx.fillStyle = '#2a2f37'; ctx.fillRect(x, Hh - 24, w, 4);
+      }
+      ctx.fillStyle = '#8b93a1'; ctx.font = '12px sans-serif';
+      ctx.fillText(d.toLocaleDateString('de-DE', { weekday: 'short' }).slice(0, 2), x + w / 2, Hh - 4);
+    }
+  }
+
+  function sleepPages(r, nights) {
+    var q = HFSleep.quality(r.score), S = HFSleep.STAGES, st = r.stages;
+    var clock = function (t) { return HF.fmtClock(t); };
+    var rows = [['D', st.deep], ['L', st.light], ['R', st.rem], ['W', st.awake]].map(function (x) {
+      var pct = x[0] === 'W' ? x[1] / r.inBed : x[1] / Math.max(1, r.asleep);
+      var dur = x[1] < 60 ? x[1] + ' min' : HF.fmtHM(x[1] * 60).replace(' min', '');
+      return '<div class="sp-row"><i style="background:' + S[x[0]].color + '"></i><span>' + S[x[0]].label + '</span><b>' + dur + '</b><em>' + Math.round(pct * 100) + ' %</em></div>';
+    }).join('');
+    var week = nights.slice(-7), avg = Math.round(week.reduce(function (a, n) { return a + n.score; }, 0) / week.length);
+    var pages = [
+      '<div class="page sp-score"><small class="sp-date">' + nightLabel(r.date) + '</small>' + ring(r, 206) +
+        '<div class="sp-q" style="color:' + q.color + '">' + q.label + '</div><div class="sp-sub">' + HFSleep.fmtDur(r.asleep) + ' Schlaf</div></div>',
+      '<div class="page sp-hyp"><h2>Schlafphasen</h2><canvas id="sp-hyp" width="272" height="112"></canvas>' +
+        '<div class="sp-times"><span>' + clock(r.bed) + '</span><span>' + clock(r.wake) + '</span></div>' +
+        '<div class="sp-legend">' + ['D', 'L', 'R', 'W'].map(function (k) { return '<span><i style="background:' + S[k].color + '"></i>' + S[k].label + '</span>'; }).join('') + '</div></div>',
+      '<div class="page sp-stages"><h2>Dauer je Phase</h2>' + rows + '</div>',
+      '<div class="page sp-rec"><div class="fld"><small>' + HF.icon('heart', 16) + 'Ruhepuls</small><b>' + (r.hr && r.hr.resting ? r.hr.resting : '–') + '</b><i>Absenkung ' + (r.hr && r.hr.dip != null ? Math.round(r.hr.dip) + ' %' : '–') + '</i></div>' +
+        '<p class="sp-fb">' + HF.esc(r.feedback) + '</p></div>',
+      '<div class="page sp-week"><h2>7 Nächte</h2><canvas id="sp-week" width="270" height="130"></canvas><div class="sp-avg">Ø Schlafwert <b>' + avg + '</b></div></div>'
+    ];
+    app.className = 'screen-sleep';
+    app.innerHTML = pages.join('') + '<div class="dots">' + pages.map(function () { return '<i></i>'; }).join('') + '</div>';
+    var show = function (i) {
+      pager.i = (i + pages.length) % pages.length;
+      app.querySelectorAll('.page').forEach(function (p, k) { p.style.display = k === pager.i ? '' : 'none'; });
+      app.querySelectorAll('.dots i').forEach(function (d, k) { d.className = k === pager.i ? 'on' : ''; });
+      if (pager.i === 1) drawHyp($('#sp-hyp'), r);
+      if (pager.i === 4) drawWeek($('#sp-week'), nights, r.date);
+    };
+    pager = { n: pages.length, i: 0, go: function (d) { show(this.i + d); } };
+    show(0);
+  }
 
   // zweistufiges Tippen statt Dialog (spart Bildschirme)
   function confirmTap(btn, text) {
@@ -220,7 +355,7 @@
   }
 
   function sync(progress, uploadOnly) {
-    var got = 0, sent = 0;
+    var got = 0, sent = 0, sentSleep = 0;
     progress('Verbinde…');
     return api('ping').then(function () {
       if (uploadOnly) return [];
@@ -266,9 +401,26 @@
         });
       }, Promise.resolve());
     }).then(function () {
+      return HF.store.all('sleep');
+    }).then(function (nights) {
+      return nights.filter(function (n) { return !n.uploaded; }).reduce(function (p, n) {
+        return p.then(function () {
+          progress('Sende Schlafbericht …');
+          var body = Object.assign({}, n); delete body.uploaded; delete body.seen;
+          return fetch(RELAY + '/v1/' + pair + '/sleep/' + n.date, {
+            method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'X-Name': encodeURIComponent('Schlaf ' + n.date) }
+          }).then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            n.uploaded = true; sentSleep++;
+            return HF.store.put('sleep', n.date, n);
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
       var parts = [];
       if (!uploadOnly) parts.push(got ? got + (got === 1 ? ' neue Tour' : ' neue Touren') : 'Keine neuen Touren');
-      parts.push(sent ? sent + (sent === 1 ? ' Aufzeichnung gesendet' : ' Aufzeichnungen gesendet') : (uploadOnly ? 'Nichts zu senden' : ''));
+      parts.push(sent ? sent + (sent === 1 ? ' Aufzeichnung gesendet' : ' Aufzeichnungen gesendet') : (uploadOnly && !sentSleep ? 'Nichts zu senden' : ''));
+      if (sentSleep) parts.push(sentSleep === 1 ? 'Schlafbericht gesendet' : sentSleep + ' Schlafberichte gesendet');
       return parts.filter(Boolean).join(' · ') + '.';
     }).catch(function (e) {
       return uploadOnly ? 'Wird beim nächsten Synchronisieren gesendet.' : 'Keine Verbindung zum Relay (' + e.message + '). Ist das Handy verbunden?';
@@ -282,9 +434,6 @@
     downloading = true;
     var i = 0, ok = 0, failed = 0, active = 0, total = keys.length;
     progress = progress || function (m) { var s = app.querySelector('h1'); if (s) s.textContent = m; };
-    function blobToData(b) {
-      return new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(b); });
-    }
     function next() {
       if (i >= total && active === 0) {
         downloading = false;
@@ -298,7 +447,7 @@
         active++;
         (function (k) {
           fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
-            .then(blobToData).then(function (d) { return HF.store.put('tiles', k, d); })
+            .then(function (blob) { return HF.store.put('tiles', k, blob); }) // als Blob: kleiner und schneller als Data-URL
             .then(function () { ok++; }, function () { failed++; })
             .then(function () { active--; if ((ok + failed) % 5 === 0) progress('Karte ' + (ok + failed) + '/' + total); next(); });
         })(key);
@@ -312,6 +461,7 @@
   var act = null, gps = null, hrm = null, baro = null, mapView = null, route = null;
   var PAGES = ['map', 'althr', 'data', 'profile', 'ctrl'];
   var uiTimer = null, visible = true, lastSave = 0;
+  var CHUNK = 250; // Punkte pro gespeichertem Block
 
   function newAct(tour) {
     return {
@@ -332,19 +482,39 @@
     if (!existing) act.segStart = Date.now();
     buildActivityDom();
     HF.requestPermissions().then(function () {
-      gps = new HF.Gps(onFix, function (s) { act && (act.gpsStatus = s); });
+      gps = new HF.Gps(onFix, function (s) { act && (act.gpsStatus = s); }, onBatch);
       gps.start(settings.gps);
       hrm = new HF.Hrm(function (bpm) { if (act) { act.hr = bpm; if (visible) updateUI(); } });
       hrm.start(settings.hr);
-      baro = new HF.Baro(function (alt) { if (act) { act.baroAlt = alt; } });
+      baro = new HF.Baro(function (alt) { if (act) { act.baroAlt = alt; act.lastBaro = { t: Date.now(), alt: alt }; } });
+      baro.live = visible;
       act.hasBaro = baro.start();
     });
+    if (!act.batt0) HF.battery(function (lvl) { if (act && lvl != null) act.batt0 = { t: Date.now(), level: lvl }; });
     if (act.status === 'paused') act.segStart = null;
     persist();
   }
 
+  function loadChunks(rec) {
+    if (!rec.chunks) return Promise.resolve(rec.points || []);
+    var jobs = [];
+    for (var k = 0; k < rec.chunks; k++) jobs.push(HF.store.get('chunks', rec.id + ':' + k));
+    return Promise.all(jobs).then(function (parts) {
+      return parts.reduce(function (all, p) { return all.concat(p || []); }, []);
+    });
+  }
+
+  function dropChunks(id, n) {
+    var jobs = [];
+    for (var k = 0; k < (n || 0); k++) jobs.push(HF.store.del('chunks', id + ':' + k));
+    return Promise.all(jobs);
+  }
+
   function resume(rec) {
-    HF.store.get('tours', rec.tourId).then(function (tour) {
+    Promise.all([HF.store.get('tours', rec.tourId), loadChunks(rec)]).then(function (r) {
+      var tour = r[0];
+      rec.points = r[1];
+      rec.savedChunk = rec.chunks ? rec.chunks - 1 : 0;
       rec.status = 'paused';
       startActivity(tour || null, rec);
       if (tour === undefined && rec.tourId) toast('Route nicht mehr vorhanden – freie Aufzeichnung');
@@ -356,9 +526,29 @@
   }
 
   function currentAlt(fix) {
-    if (act.baroAlt != null && baro && baro.calibrated) return act.baroAlt;
-    if (act.baroAlt != null && baro && !baro.calibrated && HF.storageGet('hf-p0', null)) return act.baroAlt;
+    var trusted = baro && (baro.calibrated || HF.storageGet('hf-p0', null));
+    if (trusted && fix && fix.baroAlt != null) return fix.baroAlt;
+    if (trusted && act.baroAlt != null) return act.baroAlt;
     return fix && fix.alt != null ? fix.alt : null;
+  }
+
+  // GPS-Paket aus dem Sensor-Hub (Display aus): einmal Luftdruck lesen und die Höhe zwischen
+  // der letzten und der aktuellen Messung zeitlich interpolieren
+  function onBatch(list) {
+    if (!act) return;
+    if (!baro || !act.hasBaro) { list.forEach(onFix); persist(); return; }
+    baro.read(function (alt) {
+      var prev = act.lastBaro, now = { t: Date.now(), alt: alt };
+      list.forEach(function (f) {
+        if (alt != null) {
+          var k = prev && now.t > prev.t ? Math.max(0, Math.min(1, (f.time - prev.t) / (now.t - prev.t))) : 1;
+          f.baroAlt = prev ? prev.alt + (alt - prev.alt) * k : alt;
+        }
+        onFix(f);
+      });
+      if (alt != null) { act.lastBaro = now; act.baroAlt = alt; }
+      persist();
+    });
   }
 
   function onFix(fix) {
@@ -420,20 +610,25 @@
           else if (act.altRef - alt > 3) { act.stats.down += act.altRef - alt; act.altRef = alt; }
           if (act.stats.maxAlt == null || alt > act.stats.maxAlt) act.stats.maxAlt = alt;
         }
-        if (pts.length - lastSave >= 20) persist();
+        if (pts.length - lastSave >= 30) persist();
       }
     }
     if (visible) { updateUI(); drawMap(); }
   }
 
+  // Zwischenstand sichern: nur die geänderten Blöcke (meist nur der letzte) werden geschrieben
   function persist() {
     if (!act) return Promise.resolve();
-    lastSave = act.points.length;
-    var rec = {
-      id: act.id, tourId: act.tourId, name: act.name, sport: act.sport, startTime: act.startTime,
-      status: 'active', points: act.points, stats: Object.assign({}, act.stats, { time: elapsed() }), uploaded: false
-    };
-    return HF.store.put('recs', act.id, rec);
+    var pts = act.points, n = pts.length;
+    var last = Math.max(0, Math.ceil(n / CHUNK) - 1), from = act.savedChunk || 0, jobs = [];
+    for (var k = from; k <= last; k++) jobs.push(HF.store.put('chunks', act.id + ':' + k, pts.slice(k * CHUNK, (k + 1) * CHUNK)));
+    act.savedChunk = last;
+    lastSave = n;
+    jobs.push(HF.store.put('recs', act.id, {
+      id: act.id, tourId: act.tourId, name: act.name, sport: act.sport, startTime: act.startTime, batt0: act.batt0,
+      status: 'active', chunks: last + 1, pointCount: n, stats: Object.assign({}, act.stats, { time: elapsed() }), uploaded: false
+    }));
+    return Promise.all(jobs);
   }
 
   function setPaused(p) {
@@ -450,13 +645,13 @@
     act.stats.time = elapsed();
     gps && gps.stop(); hrm && hrm.stop(); baro && baro.stop();
     clearInterval(uiTimer);
-    var a = act;
+    var a = act, chunks = Math.ceil(a.points.length / CHUNK) + 1;
     act = null; mapView = null;
     if (!save) {
-      return HF.store.del('recs', a.id).then(function () { stack = []; go('home', null, true); });
+      return Promise.all([HF.store.del('recs', a.id), dropChunks(a.id, chunks)]).then(function () { stack = []; go('home', null, true); });
     }
     var rec = { id: a.id, tourId: a.tourId, name: a.name, sport: a.sport, startTime: a.startTime, status: 'done', points: a.points, stats: a.stats, uploaded: false };
-    HF.store.put('recs', a.id, rec).then(function () { stack = []; go('summary', rec, true); });
+    HF.store.put('recs', a.id, rec).then(function () { return dropChunks(a.id, chunks); }).then(function () { stack = []; go('summary', rec, true); });
   }
 
   function calibrateFromGps() {
@@ -515,8 +710,13 @@
       setTimeout(function () { if (c) { delete c.dataset.armed; c.innerHTML = HF.icon('player-stop', 20) + 'Beenden'; } }, 3000);
     };
     showPage(act.page || 0);
-    clearInterval(uiTimer);
-    uiTimer = setInterval(function () { if (visible && act) updateUI(); }, 1000);
+    startUiTimer();
+  }
+
+  // Sekundentakt nur bei eingeschaltetem Display – sonst darf die CPU schlafen
+  function startUiTimer() {
+    clearInterval(uiTimer); uiTimer = null;
+    if (visible && act) uiTimer = setInterval(function () { if (visible && act) updateUI(); }, 1000);
   }
 
   function showPage(i) {
@@ -524,6 +724,7 @@
     act.page = (i + PAGES.length) % PAGES.length;
     app.querySelectorAll('.page').forEach(function (p, k) { p.style.display = k === act.page ? '' : 'none'; });
     app.querySelectorAll('.dots i').forEach(function (d, k) { d.className = k === act.page ? 'on' : ''; });
+    act.profDrawn = null; // Höhenprofil beim Anzeigen neu zeichnen
     updateUI();
     if (act.page === 0) drawMap();
   }
@@ -538,6 +739,16 @@
     if (!mapView || !act || act.page !== 0 || !visible) return;
     mapView.pos = act.fix ? { lat: act.fix.lat, lon: act.fix.lon, heading: act.fix.heading, acc: act.fix.acc } : null;
     mapView.draw();
+  }
+
+  // Restlaufzeit aus dem bisherigen Verbrauch dieser Tour schätzen
+  function batteryForecast(lvl) {
+    var b = act && act.batt0;
+    if (!b || lvl == null) return '';
+    var hours = (Date.now() - b.t) / 3600000, used = b.level - lvl;
+    if (hours < 0.25 || used < 2) return ' · Prognose folgt';
+    var left = lvl / (used / hours);
+    return ' · noch ca. ' + (left >= 10 ? Math.round(left) : left.toFixed(1).replace('.', ',')) + ' h';
   }
 
   function hrZone(bpm) {
@@ -584,12 +795,17 @@
     } else if (page === 'profile') {
       var info = $('#p-info');
       if (route) {
-        HF.drawProfile($('#profc'), route.cum, route.ele, nav ? nav.along : null, settings.routeColor);
+        var along = nav ? nav.along : -1;
+        if (act.profDrawn == null || Math.abs(along - act.profDrawn) > route.total / 270) {
+          HF.drawProfile($('#profc'), route.cum, route.ele, nav ? nav.along : null, settings.routeColor);
+          act.profDrawn = along;
+        }
         var next = nav && route.waypoints.filter(function (w) { return w.along > nav.along + 30; })[0];
         info.innerHTML = nav
           ? '<span class="pi">' + HF.icon('trending-up', 15) + HF.fmtNum(nav.upLeft) + ' m</span><span class="pi">' + HF.icon('trending-down', 15) + HF.fmtNum(nav.downLeft) + ' m</span>' + (next ? '<div class="next">' + HF.icon('flag', 15) + HF.esc(next.name) + ' · ' + HF.fmtDist(next.along - nav.along) + '</div>' : '')
           : 'Aufstieg gesamt ' + HF.fmtNum(route.gain) + ' m';
-      } else {
+      } else if (act.profDrawn !== act.points.length) {
+        act.profDrawn = act.points.length;
         var d = [0], e = [];
         act.points.forEach(function (p, i) {
           if (i) d.push(d[i - 1] + HF.dist(act.points[i - 1][0], act.points[i - 1][1], p[0], p[1]));
@@ -603,8 +819,11 @@
       var b = $('#b-pause');
       if (b && b.dataset.s !== act.status) { b.dataset.s = act.status; b.innerHTML = act.status === 'running' ? HF.icon('player-pause', 20) + 'Pause' : HF.icon('player-play', 20) + 'Weiter'; }
       HF.battery(function (lvl) {
+        if (!act) return;
         var gpsTxt = { ok: 'GPS' + (act.fix && act.fix.acc ? ' ±' + Math.round(act.fix.acc) + ' m' : ' bereit'), searching: 'GPS sucht …', denied: 'GPS verweigert' }[act.gpsStatus] || '';
-        var el = $('#c-status'); if (el) el.textContent = gpsTxt + (lvl != null ? ' · Akku ' + lvl + ' %' : '') + ' · ' + (settings.gps === 'eco' ? 'Sparmodus' : 'Genau');
+        var mode = { eco: 'Smart', precise: 'Genau', ultra: 'Ultra' }[settings.gps] || '';
+        var el = $('#c-status');
+        if (el) el.innerHTML = HF.esc(gpsTxt + ' · ' + mode) + (lvl != null ? '<br>' + HF.icon('battery-3', 15) + ' ' + lvl + ' %' + batteryForecast(lvl) : '');
       });
     }
   }
@@ -613,10 +832,12 @@
   var tx0 = null, ty0 = null;
   document.addEventListener('touchstart', function (e) { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; }, { passive: true });
   document.addEventListener('touchend', function (e) {
-    if (tx0 == null || !act) return;
+    if (tx0 == null || (!act && !pager)) return;
     var dx = e.changedTouches[0].clientX - tx0, dy = e.changedTouches[0].clientY - ty0;
     tx0 = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) showPage(act.page + (dx < 0 ? 1 : -1));
+    var swipe = Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3;
+    if (!act) { if (swipe) pager.go(dx < 0 ? 1 : -1); return; }
+    if (swipe) showPage(act.page + (dx < 0 ? 1 : -1));
     else if (dy > 70 && Math.abs(dy) > Math.abs(dx) * 1.3 && act.page !== 0) showPage(0);
   });
 
@@ -630,6 +851,7 @@
       else showPage(act.page + (cw ? 1 : -1));
       return;
     }
+    if (pager) { pager.go(cw ? 1 : -1); return; }
     var l = app.querySelector('.list');
     if (l) l.scrollTop += cw ? 70 : -70;
   }
@@ -642,12 +864,16 @@
     if (e.key === 'Escape' || e.key === 'Backspace') back();
     if (act && e.key === 'ArrowRight') showPage(act.page + 1);
     if (act && e.key === 'ArrowLeft') showPage(act.page - 1);
+    if (!act && pager && e.key === 'ArrowRight') pager.go(1);
+    if (!act && pager && e.key === 'ArrowLeft') pager.go(-1);
   });
 
   // Display aus → nichts zeichnen (spart Akku); GPS-Sparmodus ortet dann nur gebündelt
   document.addEventListener('visibilitychange', function () {
     visible = document.visibilityState !== 'hidden';
     if (gps) gps.setLive(visible);
+    if (baro) baro.setLive(visible);
+    if (act) startUiTimer();
     if (visible && act) { updateUI(); drawMap(); }
     if (!visible && act) persist();
   });
@@ -659,4 +885,17 @@
   splash.addEventListener('click', hideSplash);
   setTimeout(hideSplash, 1400);
   go('home');
+
+  // Diagnose (für Tests am PC und zur Fehlersuche)
+  HF.debug = {
+    act: function () { return act ? { points: act.points.length, savedChunk: act.savedChunk, alt: act.alt, hasBaro: act.hasBaro, status: act.status } : null; },
+    map: function () { return mapView ? mapView.stats : null; }
+  };
+
+  // Morgenbericht: Gibt es einen neuen, ungesehenen Schlafbericht, erscheint er nach dem Start automatisch
+  refreshSleep().then(function (rep) {
+    if (rep && !rep.seen && new Date().getHours() < 12 && !act && current && current.name === 'home') {
+      setTimeout(function () { if (!act && current.name === 'home') go('sleep'); }, 1500);
+    }
+  });
 })();

@@ -2,7 +2,7 @@
 import { ACCENTS, MODES, getTheme, setTheme } from './theme.js';
 import { prefs, savePrefs } from './prefs.js';
 import { BASEMAPS, COLOR_MODES } from './map3d.js';
-import { db, routesDb } from './db.js';
+import { db, routesDb, sleepDb } from './db.js';
 import { icon } from './icons.js';
 import { logoMark } from './brand.js';
 
@@ -10,7 +10,7 @@ const MODE_ICONS = { system: 'device-desktop', light: 'sun', dark: 'moon' };
 
 export async function renderSettings(view, { toast, confirmDialog, download, loadDemos, rerender }) {
   const t = getTheme();
-  const [acts, routes] = await Promise.all([db.all(), routesDb.all()]);
+  const [acts, routes, nights] = await Promise.all([db.all(), routesDb.all(), sleepDb.all()]);
 
   view.innerHTML = `
     <section class="page narrow">
@@ -67,7 +67,7 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
         <div class="panel">
           <div class="panel-head"><h3>Daten</h3>${icon('database-export', 18, 'muted')}</div>
           <div class="setting">
-            <div class="s-text"><b>Sicherung exportieren</b><span>${acts.length} Aktivitäten und ${routes.length} Touren als JSON-Datei</span></div>
+            <div class="s-text"><b>Sicherung exportieren</b><span>${acts.length} Aktivitäten, ${routes.length} Touren und ${nights.length} Nächte als JSON-Datei</span></div>
             <button class="btn sm" id="export">${icon('download', 16)}Exportieren</button>
           </div>
           <div class="setting">
@@ -76,14 +76,14 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
             <input type="file" id="import-file" accept=".json,application/json" hidden>
           </div>
           <div class="setting">
-            <div class="s-text"><b>Demo-Touren</b><span>Zugspitze, Stilfser Joch und Eibsee</span></div>
+            <div class="s-text"><b>Demo-Daten</b><span>Zugspitze, Stilfser Joch, Eibsee und eine Beispiel-Schlafwoche</span></div>
             <div class="row">
               <button class="btn sm" id="demo-add">${icon('plus', 16)}Laden</button>
               <button class="btn sm ghost danger" id="demo-del">${icon('trash', 16)}Entfernen</button>
             </div>
           </div>
           <div class="setting">
-            <div class="s-text"><b>Alle Daten löschen</b><span>Aktivitäten, Touren und Einstellungen in diesem Browser</span></div>
+            <div class="s-text"><b>Alle Daten löschen</b><span>Aktivitäten, Touren, Schlafdaten und Einstellungen in diesem Browser</span></div>
             <button class="btn sm danger" id="wipe">${icon('trash', 16)}Löschen</button>
           </div>
         </div>
@@ -121,7 +121,9 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
   $('#goal-gain').onchange = (e) => { prefs.goalGain = Math.max(0, Number(e.target.value) || 0); savePrefs(); toast('Wochenziel gespeichert', 'ok'); };
 
   $('#export').onclick = async () => {
-    const data = { app: 'hoehenflug', version: 1, exportedAt: new Date().toISOString(), activities: await db.all(), routes: await routesDb.all(), prefs, theme: getTheme() };
+    const tracks = new Map((await db.allTracks()).map((t) => [t.id, t.points]));
+    const activities = (await db.all()).map((m) => ({ ...m, points: m.points || tracks.get(m.id) || [] }));
+    const data = { app: 'hoehenflug', version: 2, exportedAt: new Date().toISOString(), activities, routes: await routesDb.all(), sleep: await sleepDb.all(), prefs, theme: getTheme() };
     const d = new Date();
     download(`hoehenflug-sicherung-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, JSON.stringify(data), 'application/json');
   };
@@ -134,21 +136,26 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
       let n = 0;
       for (const a of data.activities || []) if (a.id && a.points?.length && !(await db.get(a.id))) { await db.put(a); n++; }
       for (const r of data.routes || []) if (r.id && !(await routesDb.get(r.id))) await routesDb.put(r);
-      toast(`${n} Aktivitäten wiederhergestellt`, 'ok');
+      let k = 0;
+      for (const r of data.sleep || []) if (r.date && !(await sleepDb.get(r.date))) { await sleepDb.put(r); k++; }
+      toast(`${n} Aktivitäten${k ? ` und ${k} Nächte` : ''} wiederhergestellt`, 'ok');
       rerender();
     } catch (err) { toast(`Import fehlgeschlagen: ${err.message}`, 'error'); }
   };
   $('#demo-add').onclick = (e) => loadDemos(e.currentTarget);
   $('#demo-del').onclick = async () => {
     const demos = (await db.all()).filter((a) => a.source === 'demo');
-    if (!demos.length) { toast('Keine Demo-Touren vorhanden'); return; }
+    const nights = (await sleepDb.all()).filter((r) => r.source === 'demo');
+    if (!demos.length && !nights.length) { toast('Keine Demo-Daten vorhanden'); return; }
     for (const a of demos) await db.remove(a.id);
-    toast(`${demos.length} Demo-Touren entfernt`, 'ok'); rerender();
+    for (const r of nights) await sleepDb.remove(r.date);
+    toast('Demo-Daten entfernt', 'ok'); rerender();
   };
   $('#wipe').onclick = async () => {
-    if (!(await confirmDialog('Wirklich alle Aktivitäten, Touren und Einstellungen in diesem Browser löschen? Das lässt sich nicht rückgängig machen.', 'Alles löschen'))) return;
+    if (!(await confirmDialog('Wirklich alle Aktivitäten, Touren, Schlafdaten und Einstellungen in diesem Browser löschen? Das lässt sich nicht rückgängig machen.', 'Alles löschen'))) return;
     for (const a of await db.all()) await db.remove(a.id);
     for (const r of await routesDb.all()) await routesDb.remove(r.id);
+    for (const r of await sleepDb.all()) await sleepDb.remove(r.date);
     ['hoehenflug-prefs', 'hoehenflug-theme', 'hoehenflug-recording', 'hf-relay', 'hf-watch-code'].forEach((k) => localStorage.removeItem(k));
     location.hash = '#/'; location.reload();
   };

@@ -49,22 +49,53 @@ Dann <http://localhost:8080> öffnen und auf **„Demo-Aktivitäten laden“** k
 - **Persönliche Rekorde** (längste Strecke, meiste Höhenmeter, höchster Punkt, längste Dauer)
 - Summen je Sportart, Filter nach Sportart
 
+**Schlafbericht** (Seite **Schlaf**)
+- Schlafwert 0–100 mit Bewertung (Ausgezeichnet, Gut, Mittel, Schlecht), wie bei Sportuhren
+- Hypnogramm mit Tief-, Leicht-, REM-Schlaf und Wachphasen, Dauer und Anteil je Phase
+- Faktoren mit Einzelbewertung: Schlafdauer, Tiefschlaf, REM-Schlaf, Unruhe, Erholung (Ruhepuls und nächtliche Pulsabsenkung)
+- Puls im Schlaf, Schlafeffizienz, Einschlaf- und Aufwachzeit, ein Satz Rückmeldung zum schwächsten Faktor
+- Verlauf der letzten 7 Nächte, Blättern zwischen Nächten, Schlafkarte in der Übersicht
+- Daten kommen von der Galaxy Watch (siehe unten) oder als Beispielwoche zum Ausprobieren
+- Die Schlafphasen werden aus Puls und Schlafstatus geschätzt. Das ist keine medizinische Messung.
+
 **Design & Einstellungen**
 - Hell, Dunkel oder automatisch nach System, dazu 6 Akzentfarben (Gletscher, Enzian, Alpenglühen, Lärche, Gipfelrot, Gold)
 - Startbildschirm mit Matterhorn-Foto (abschaltbar), Matterhorn-Logo
 - Seitenleiste am PC, Tab-Leiste am Handy, Messwerte in Sportuhr-Schrift
 - Standard für Kartenstil, Spurfärbung und Überhöhung
-- Sicherung aller Aktivitäten und Touren als JSON exportieren und wieder importieren
+- Sicherung aller Aktivitäten, Touren und Schlafberichte als JSON exportieren und wieder importieren
 
 **Aufzeichnen**
 - GPS-Aufzeichnung direkt im Browser mit Start/Pause/Weiter/Beenden, Live-Karte und Wake-Lock (Bildschirm bleibt an)
 - Der Zwischenstand wird gesichert. Ein Neuladen der Seite verliert die Aufzeichnung nicht.
 - Hinweis: Browser zeichnen bei gesperrtem Bildschirm nicht zuverlässig auf. Lange Touren besser mit Uhr oder Handy-App aufzeichnen und als GPX importieren.
 
+## Leistung und Akku
+
+Gemessen mit identischen Daten (63 Aktivitäten) im selben Browser, vorher (Stand vor dieser Änderung) gegen nachher:
+
+| Messung | Vorher | Nachher |
+|---|---|---|
+| Übersicht sichtbar nach | 287 ms | 109 ms |
+| JavaScript beim Start | 1.161 KB | 174 KB |
+| CPU-Zeit beim Start | 208 ms | 72 ms |
+| Arbeitsspeicher | 28,5 MB | 13,7 MB |
+| CPU-Last der 3D-Ansicht im Leerlauf | 25–29 ms/s | 1 ms/s |
+| Uhr: Zeit pro Kartenbild (2.400 Routenpunkte) | 0,33 ms | 0,22 ms |
+| Uhr: geschriebene Daten bei einer 8-h-Tour (berechnet) | 10,2 MB | 0,7 MB |
+
+Was dahintersteckt:
+- **Datenbank aufgeteilt:** Die Übersicht lädt nur Metadaten und eine kleine Vorschau-Spur. Die GPS-Punkte kommen erst in der Detailansicht. Bestehende Daten werden beim ersten Start automatisch umgebaut.
+- **Kartenbibliothek bei Bedarf:** MapLibre (1 MB) wird erst geladen, wenn man auf eine Aktivität zeigt oder „Aufzeichnen“ öffnet.
+- **Wiedergabe-Schleife nur bei Bewegung**, höchstens 30 statt 60 Bilder pro Sekunde während der Wiedergabe, Pause automatisch, wenn der Tab in den Hintergrund geht.
+- **Begrenzte Renderauflösung** auf Handys mit 3×-Display (2× sieht gleich scharf aus und spart über die Hälfte der Pixel).
+- **Höhenprofil zwischengespeichert:** Während der Wiedergabe wird nur noch der Cursor gezeichnet.
+- **Übersicht seitenweise:** 30 Aktivitäten, weitere auf Knopfdruck.
+
 ## Galaxy Watch als Wander-/Bergsteiger-Uhr
 
-Der Ordner `watch/` enthält eine Tizen-App für die **Galaxy Watch Active2** mit Offline-Karte, Routen-Navigation, Abweichungsalarm, barometrischer Höhe, Puls und Akku-Sparmodus.
-Touren schickst du vom Handy (Seite **⌚ Uhr**, z. B. als GPX von Alpenverein aktiv) drahtlos über ein kleines Relay (`relay/`) an die Uhr. Aufzeichnungen der Uhr kommen auf demselben Weg zurück und lassen sich hier in 3D abspielen.
+Der Ordner `watch/` enthält eine Tizen-App für die **Galaxy Watch Active2** mit Offline-Karte, Routen-Navigation, Abweichungsalarm, barometrischer Höhe, Puls, Akku-Sparmodi und **Schlaf-Tracking mit Morgenbericht**.
+Touren schickst du vom Handy (Seite **Uhr**, z. B. als GPX von Alpenverein aktiv) drahtlos über ein kleines Relay (`relay/`) an die Uhr. Aufzeichnungen und Schlafberichte der Uhr kommen auf demselben Weg zurück.
 Details: [`watch/README.md`](watch/README.md) und [`relay/README.md`](relay/README.md).
 
 ## Aufbau
@@ -77,7 +108,10 @@ js/settings.js        Einstellungen (Darstellung, Karte, Ziele, Daten)
 js/theme.js           Hell/Dunkel und Akzentfarben
 js/brand.js           Matterhorn-Logo
 js/icons.js           Icons (Tabler Icons, Inline-SVG)
-js/watch.js           Seite „Uhr“: Touren senden, Aufzeichnungen abholen
+js/watch.js           Seite „Uhr“: Touren senden, Aufzeichnungen und Schlafberichte abholen
+js/sleep.js           Seite „Schlaf“: Schlafwert, Hypnogramm, Faktoren, 7-Nächte-Verlauf
+js/sleep-core.js      Schlafanalyse (identisch auf der Uhr: watch/js/sleep-core.js)
+js/prefs.js           gemeinsame Einstellungen (Karte, Wochenziele)
 js/map3d.js           MapLibre-Karte, 3D-Gelände, Spur-Layer, Player + Kamerasteuerung
 js/geo.js             Distanzen, Höhenmeter, Tempo, Steigung, Splits, Wiedergabe-Zeitachse
 js/parsers.js         GPX/TCX lesen, GPX schreiben
@@ -85,7 +119,7 @@ js/elevation.js       Höhen aus Terrarium-DEM-Kacheln auslesen
 js/charts.js          Höhenprofil, Wochen-Diagramm, Routen-Vorschau (Canvas/SVG)
 js/recorder.js        GPS-Aufzeichnung (Geolocation API)
 js/demo.js            Erzeugt die drei Demo-Touren
-js/db.js              IndexedDB-Speicher
+js/db.js              IndexedDB-Speicher (Metadaten, Spuren, Touren, Schlaf getrennt)
 sw.js, manifest.webmanifest   PWA (installierbar, App-Dateien offline)
 img/                  Matterhorn-Foto, Logo und App-Icons
 vendor/maplibre/      MapLibre GL JS 5.24.1 (BSD-3-Clause)

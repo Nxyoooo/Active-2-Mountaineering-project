@@ -4,7 +4,43 @@ import { bearing, angleDiff, searchIdx, downsampleIdx, bounds } from './geo.js';
 import { sportOf } from './sports.js';
 import { icon } from './icons.js';
 
-const maplibregl = window.maplibregl;
+// MapLibre (ca. 1 MB) wird erst geladen, wenn eine Karte gebraucht wird – die Übersicht startet so schneller.
+let libPromise = null;
+export function loadMapLib() {
+  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  if (!libPromise) {
+    // Stylesheet vor unserem eigenen einfügen, damit die Theme-Anpassungen in style.css gewinnen
+    const css = new Promise((resolve) => {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet'; l.href = 'vendor/maplibre/maplibre-gl.css';
+      l.onload = l.onerror = resolve;
+      document.head.insertBefore(l, document.querySelector('link[href="css/style.css"]'));
+    });
+    const js = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/maplibre/maplibre-gl.js';
+      s.async = true;
+      s.onload = () => resolve(window.maplibregl);
+      s.onerror = () => reject(new Error('Kartenbibliothek konnte nicht geladen werden.'));
+      document.head.append(s);
+    });
+    libPromise = Promise.all([js, css]).then(([lib]) => lib).catch((e) => { libPromise = null; throw e; });
+  }
+  return libPromise;
+}
+
+/** Vorladen, sobald der Nutzer auf eine Aktivität oder „Aufzeichnen“ zeigt bzw. tippt –
+ *  so öffnet die Karte trotzdem schnell, ohne dass jeder App-Start 1 MB JavaScript verarbeitet */
+export function preloadMapLib() {
+  const warm = (e) => {
+    if (!e.target.closest?.('a[href^="#/activity"], a[href="#/record"]')) return;
+    document.removeEventListener('pointerover', warm);
+    document.removeEventListener('touchstart', warm);
+    loadMapLib().catch(() => {});
+  };
+  document.addEventListener('pointerover', warm, { passive: true });
+  document.addEventListener('touchstart', warm, { passive: true });
+}
 
 export const BASEMAPS = {
   sat: 'Satellit',
@@ -53,14 +89,19 @@ function buildStyle() {
   };
 }
 
-export function createMap(container, { center = [10.98, 47.42], zoom = 11, pitch = 55, bearing: b = -20 } = {}) {
+export async function createMap(container, { center = [10.98, 47.42], zoom = 11, pitch = 55, bearing: b = -20 } = {}) {
+  const maplibregl = await loadMapLib();
+  const dpr = window.devicePixelRatio || 1;
   const map = new maplibregl.Map({
     container,
     style: buildStyle(),
     center, zoom, pitch, bearing: b,
     maxPitch: 85,
     attributionControl: { compact: true },
-    canvasContextAttributes: { antialias: true },
+    // Handys mit 3×-Display rendern sonst 9× so viele Pixel wie nötig – 2× sieht gleich scharf aus
+    pixelRatio: Math.min(dpr, 2),
+    renderWorldCopies: false,
+    canvasContextAttributes: { antialias: dpr < 1.5 },
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
@@ -156,11 +197,13 @@ export class Player {
     this.camMode = 'follow';
     this.camBearing = map.getBearing();
     this.blend = null;
-    this.lastFrame = performance.now();
+    this.lastFrame = 0;
     this.lastRest = 0; this.restIdx = -1;
     this.idx = downsampleIdx(act.points.length, 4000);
+    this.coordsAll = this.idx.map((i) => [act.points[i].lon, act.points[i].lat]);
+    this._raf = 0;
     this._addLayers();
-    this._raf = requestAnimationFrame((ts) => this._frame(ts));
+    this.refresh();
     map.on('dragstart', this._onDrag = (e) => {
       if (e.originalEvent && this.camMode !== 'free' && this.camMode !== 'overview') this.setCamMode('free');
     });
@@ -172,17 +215,25 @@ export class Player {
     return Player.RATES.reduce((best, r) => (Math.abs(Math.log(r / want)) < Math.abs(Math.log(best / want)) ? r : best), 1);
   }
 
+  // Koordinaten ab Punktindex `from` (Binärsuche statt Schleife über alle Punkte)
   _coords(from = 0) {
-    const pts = this.act.points;
-    const out = [];
-    for (const i of this.idx) if (i >= from) out.push([pts[i].lon, pts[i].lat]);
-    return out;
+    let lo = 0, hi = this.idx.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.idx[m] < from) lo = m + 1; else hi = m; }
+    return this.coordsAll.slice(lo);
   }
+
+  // Animations-Schleife nur anstoßen, wenn sich etwas ändert (spart CPU und Akku)
+  _kick() {
+    if (!this._raf && !this.destroyed) this._raf = requestAnimationFrame((ts) => { this._raf = 0; this._frame(ts); });
+  }
+  refresh() { this.dirty = true; this._kick(); }
 
   _addLayers() {
     const map = this.map, pts = this.act.points;
-    map.addSource('track', { type: 'geojson', lineMetrics: true, data: { type: 'Feature', geometry: { type: 'LineString', coordinates: this._coords() } } });
-    map.addSource('rest', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: this._coords() } } });
+    // maxzoom 14: Linien werden nur bis Zoom 14 zerlegt und darüber hochskaliert (Genauigkeit < 1 m),
+    // das spart beim ständigen Aktualisieren der Restspur viel Arbeit im Hintergrund-Thread
+    map.addSource('track', { type: 'geojson', lineMetrics: true, maxzoom: 14, data: { type: 'Feature', geometry: { type: 'LineString', coordinates: this._coords() } } });
+    map.addSource('rest', { type: 'geojson', maxzoom: 14, data: { type: 'Feature', geometry: { type: 'LineString', coordinates: this._coords() } } });
     map.addSource('pos', { type: 'geojson', data: { type: 'Point', coordinates: [pts[0].lon, pts[0].lat] } });
     map.addLayer({ id: 'track-shadow', type: 'line', source: 'track', layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#000', 'line-opacity': 0.45, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 11], 'line-blur': 2 } });
@@ -198,6 +249,7 @@ export class Player {
 
     const mk = (cls, html) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; return el; };
     const first = pts[0], last = pts[pts.length - 1];
+    const maplibregl = window.maplibregl;
     this.markers = [
       new maplibregl.Marker({ element: mk('pin pin-start', icon('player-play', 13)), anchor: 'center' }).setLngLat([first.lon, first.lat]).addTo(map),
       new maplibregl.Marker({ element: mk('pin pin-finish', icon('flag', 13)), anchor: 'center' }).setLngLat([last.lon, last.lat]).addTo(map),
@@ -210,7 +262,7 @@ export class Player {
     this.videoMode = on;
     for (const id of ['pos-glow', 'pos-dot']) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
     this.athleteEl.style.visibility = on ? 'hidden' : '';
-    this.dirty = true;
+    this.refresh();
   }
 
   setColorMode(mode) {
@@ -276,11 +328,11 @@ export class Player {
     if (this.t >= this.total) this.seek(0);
     this.playing = true;
     if (this.camMode === 'follow' || this.camMode === 'orbit') this._startBlend();
-    this.dirty = true;
+    this.refresh();
   }
   pause() { this.playing = false; }
   toggle() { this.playing ? this.pause() : this.play(); return this.playing; }
-  seek(t) { this.t = Math.max(0, Math.min(this.total, t)); this.dirty = true; this.forceRest = true; }
+  seek(t) { this.t = Math.max(0, Math.min(this.total, t)); this.forceRest = true; this.refresh(); }
   setRate(r) { this.rate = r; }
 
   setCamMode(mode) {
@@ -288,7 +340,7 @@ export class Player {
     if (mode === 'overview') this.fit(true);
     if (mode === 'follow' || mode === 'orbit') this._startBlend();
     this.onCamMode?.(mode);
-    this.dirty = true;
+    this.refresh();
   }
 
   _startBlend() {
@@ -305,10 +357,12 @@ export class Player {
 
   _frame(ts) {
     if (this.destroyed) return;
-    this._raf = requestAnimationFrame((x) => this._frame(x));
-    const dt = Math.min(0.1, (ts - this.lastFrame) / 1000);
+    // Während der Wiedergabe reichen 30 Bilder pro Sekunde – das halbiert die Render-Last der
+    // 3D-Karte (und damit Akkuverbrauch). Kamerafahrten (blend) und Spulen laufen weiter flüssig.
+    if (this.playing && !this.dirty && !this.blend && this.lastFrame && ts - this.lastFrame < 25) { this._kick(); return; }
+    const dt = this.lastFrame ? Math.min(0.1, (ts - this.lastFrame) / 1000) : 0;
     this.lastFrame = ts;
-    if (!this.playing && !this.dirty && !this.blend) return;
+    if (!this.playing && !this.dirty && !this.blend) { this.lastFrame = 0; return; }
     this.dirty = false;
 
     if (this.playing) {
@@ -319,8 +373,8 @@ export class Player {
     this.athlete.setLngLat([s.lon, s.lat]);
     if (this.videoMode) this.map.getSource('pos')?.setData({ type: 'Point', coordinates: [s.lon, s.lat] });
 
-    // „noch nicht gelaufene“ Strecke aktualisieren (gedrosselt)
-    if (this.forceRest || (s.i !== this.restIdx && ts - this.lastRest > 90)) {
+    // „noch nicht gelaufene“ Strecke aktualisieren (gedrosselt auf 5× pro Sekunde)
+    if (this.forceRest || (s.i !== this.restIdx && ts - this.lastRest > 200)) {
       this.forceRest = false;
       this.lastRest = ts; this.restIdx = s.i;
       const coords = [[s.lon, s.lat], ...this._coords(s.i + 1)];
@@ -330,6 +384,7 @@ export class Player {
 
     this._camera(s, dt);
     this.onUpdate?.(s);
+    if (this.playing || this.blend) this._kick(); else this.lastFrame = 0;
   }
 
   _camera(s, dt) {
@@ -364,7 +419,7 @@ export class Player {
 
   destroy() {
     this.destroyed = true;
-    cancelAnimationFrame(this._raf);
+    if (this._raf) cancelAnimationFrame(this._raf);
     this.map.off('dragstart', this._onDrag);
     this.markers?.forEach((mk) => mk.remove());
     this.athlete?.remove();

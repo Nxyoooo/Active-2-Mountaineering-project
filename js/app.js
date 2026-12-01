@@ -1,15 +1,17 @@
 // Höhenflug – App-Steuerung: Shell, Routing, Ansichten, Import
-import { db, newId } from './db.js';
+import './sleep-core.js';
+import { db, sleepDb, newId } from './db.js';
 import { parseFile, toGPX } from './parsers.js';
 import { analyze } from './geo.js';
 import { SPORTS, sportOf, sportBadge, guessSportFromStats } from './sports.js';
 import { fillElevations } from './elevation.js';
 import { buildDemos } from './demo.js';
-import { createMap, setBasemap, setExaggeration, Player, BASEMAPS, COLOR_MODES } from './map3d.js';
+import { createMap, setBasemap, setExaggeration, Player, BASEMAPS, COLOR_MODES, preloadMapLib } from './map3d.js';
 import { ElevationProfile, drawWeekly, routeSVG } from './charts.js';
 import { Recorder } from './recorder.js';
 import { renderWatch, createRoute, sendRoute, watchConf } from './watch.js';
 import { renderSettings } from './settings.js';
+import { renderSleep, sleepRing, lastNight, loadDemoWeek } from './sleep.js';
 import { icon } from './icons.js';
 import { logoMark, logoFull } from './brand.js';
 import { applyTheme } from './theme.js';
@@ -20,6 +22,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 let cleanup = null;
 let feedFilter = 'all';
+let feedLimit = 30;
+let navToken = 0; // erhöht sich bei jedem Seitenwechsel – verhindert, dass alte Ansichten nachträglich Karten erzeugen
 applyTheme();
 
 // ---------------- Hilfen ----------------
@@ -131,7 +135,8 @@ export async function loadDemos(btn) {
   try {
     const demos = await buildDemos();
     for (const d of demos) await createActivity({ ...d, source: 'demo' });
-    toast('3 Demo-Aktivitäten geladen', 'ok');
+    await loadDemoWeek().catch(() => 0);
+    toast('3 Demo-Touren und eine Beispiel-Schlafwoche geladen', 'ok');
     location.hash = '#/';
     route();
   } catch (e) {
@@ -144,6 +149,7 @@ export async function loadDemos(btn) {
 const NAV = [
   { href: '#/', ic: 'layout-dashboard', label: 'Übersicht' },
   { href: '#/record', ic: 'player-record', label: 'Aufzeichnen' },
+  { href: '#/schlaf', ic: 'zzz', label: 'Schlaf' },
   { href: '#/uhr', ic: 'device-watch', label: 'Uhr' },
   { href: '#/settings', ic: 'settings', label: 'Einstellungen' },
 ];
@@ -158,7 +164,7 @@ function buildShell() {
 }
 
 function setNav(h, title) {
-  const key = h.startsWith('#/activity') ? '#/' : h;
+  const key = h.startsWith('#/activity') ? '#/' : h.startsWith('#/schlaf') ? '#/schlaf' : h;
   document.querySelectorAll('.navlink, .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === key));
   $('#page-title').textContent = title;
   document.title = title === 'Übersicht' ? 'Höhenflug' : `${title} · Höhenflug`;
@@ -172,11 +178,13 @@ function setNav(h, title) {
 // ---------------- Router ----------------
 async function route() {
   cleanup?.(); cleanup = null;
+  navToken++;
   window.scrollTo(0, 0);
   const h = location.hash || '#/';
   const m = h.match(/^#\/activity\/(.+)$/);
   if (m) { setNav(h, 'Aktivität'); return renderDetail(decodeURIComponent(m[1])); }
   if (h === '#/record') { setNav(h, 'Aufzeichnen'); return renderRecord(); }
+  if (h.startsWith('#/schlaf')) { setNav('#/schlaf', 'Schlaf'); document.body.dataset.view = 'sleep'; return renderSleep(view, { toast, confirmDialog, date: h.split('/')[2] || null }); }
   if (h === '#/uhr') { setNav(h, 'Uhr'); document.body.dataset.view = 'watch'; return renderWatch(view, { toast, createActivity, confirmDialog, metric }); }
   if (h === '#/settings') { setNav(h, 'Einstellungen'); document.body.dataset.view = 'settings'; return renderSettings(view, { toast, confirmDialog, download, loadDemos, rerender: route }); }
   setNav('#/', 'Übersicht');
@@ -224,6 +232,8 @@ async function renderFeed() {
     ['Längste Dauer', best('movingTime'), (a) => fmtDurationShort(a.stats.movingTime)],
   ].filter((r) => r[1]);
   const filtered = feedFilter === 'all' ? acts : acts.filter((a) => a.sport === feedFilter);
+  const shown = filtered.slice(0, feedLimit);
+  const night = await lastNight();
   const goal = (val, target, unit, fmt) => target > 0 ? `
     <div class="goal">
       <div class="goal-row"><span>Wochenziel ${unit}</span><span>${fmt(val)} / ${fmt(target)}</span></div>
@@ -259,11 +269,22 @@ async function renderFeed() {
             </div>
           </div>
           <div class="cards">
-            ${filtered.map(cardHTML).join('') || '<p class="muted">Keine Aktivitäten in dieser Sportart.</p>'}
+            ${shown.map(cardHTML).join('') || '<p class="muted">Keine Aktivitäten in dieser Sportart.</p>'}
           </div>
+          ${filtered.length > shown.length ? `<div class="more"><button class="btn" id="more">${icon('plus', 18)}Weitere ${Math.min(30, filtered.length - shown.length)} von ${filtered.length - shown.length} anzeigen</button></div>` : ''}
           ${acts.some((a) => a.source === 'demo') ? '<p class="hint center">Demo-Aktivitäten kannst du in der Detailansicht oder unter Einstellungen löschen.</p>' : ''}
         </div>
         <aside class="side-col">
+          ${night ? `
+          <a class="panel sleep-mini" href="#/schlaf">
+            ${sleepRing(night, 64)}
+            <div class="sm-text">
+              <div class="eyebrow">Schlaf letzte Nacht</div>
+              <b>${night.rating}</b>
+              <small>${HFSleep.fmtDur(night.asleep)} · ${new Date(night.bed).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}–${new Date(night.wake).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</small>
+            </div>
+            <span class="card-chev">${icon('chevron-right', 20)}</span>
+          </a>` : ''}
           <div class="panel">
             <div class="panel-head"><h3>Letzte 12 Wochen</h3><small>km</small></div>
             <div class="panel-pad"><canvas class="weekly" id="weekly"></canvas></div>
@@ -292,7 +313,9 @@ async function renderFeed() {
   redraw();
   const ro = new ResizeObserver(redraw); ro.observe(canvas);
   cleanup = () => ro.disconnect();
-  view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { feedFilter = b.dataset.f; renderFeed(); }));
+  view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { feedFilter = b.dataset.f; feedLimit = 30; renderFeed(); }));
+  const more = view.querySelector('#more');
+  if (more) more.onclick = () => { const y = window.scrollY; feedLimit += 30; renderFeed().then(() => window.scrollTo(0, y)); };
 }
 
 function renderEmpty() {
@@ -315,8 +338,7 @@ function renderEmpty() {
 
 function cardHTML(a) {
   const s = sportOf(a.sport), st = a.stats;
-  const step = Math.max(1, Math.floor(a.points.length / 150));
-  const preview = a.points.filter((_, i) => i % step === 0);
+  const preview = a.preview || [];
   return `
     <a class="card" href="#/activity/${encodeURIComponent(a.id)}">
       <div class="card-head">
@@ -344,7 +366,9 @@ const PLAY = '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M7.5 4.8v
 const PAUSE = '<svg viewBox="0 0 24 24" width="24" height="24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/></svg>';
 
 async function renderDetail(id) {
-  const act = await db.get(id);
+  const token = navToken;
+  const act = await db.getFull(id);
+  if (token !== navToken) return;
   if (!act) { view.innerHTML = `<section class="page"><h1>Aktivität nicht gefunden</h1><p><a class="btn" href="#/">Zur Übersicht</a></p></section>`; return; }
   document.body.dataset.view = 'detail';
   const s = sportOf(act.sport);
@@ -440,8 +464,7 @@ async function renderDetail(id) {
     </section>`;
 
   const first = act.points[0];
-  const map = createMap($('#map'), { center: [first.lon, first.lat], zoom: 12 });
-  let player = null, profile = null, recorderStop = null;
+  let player = null, profile = null, recorderStop = null, map = null;
   const hud = {};
   view.querySelectorAll('[data-h]').forEach((el) => (hud[el.dataset.h] = el));
   const scrub = $('#scrub'), clock = $('#clock'), btnPlay = $('#btn-play');
@@ -463,29 +486,21 @@ async function renderDetail(id) {
     btnPlay.setAttribute('aria-label', playing ? 'Pause' : 'Abspielen');
   };
 
-  map.on('load', () => {
-    setBasemap(map, prefs.basemap);
-    setExaggeration(map, prefs.exag);
-    player = new Player(map, act, an, {
-      onUpdate,
-      onEnd: () => { setPlayIcon(false); recorderStop?.(); },
-      onCamMode: (m) => { $('#sel-cam').value = m; },
-    });
-    $('#sel-rate').value = player.rate;
-    applyColor();
-    player.fit(true);
-    player.camMode = 'overview';
-    $('#sel-cam').value = 'follow';
-    player.dirty = true;
-    map.once('idle', () => $('#map-loading')?.remove());
-    setTimeout(() => $('#map-loading')?.remove(), 6000);
-  });
-
   profile = new ElevationProfile($('#profile'), an, {
     color: s.color, pace: s.pace,
     onSeek: (d) => { if (player) player.seek(player.timeAtDist(d)); },
   });
   profile.draw();
+
+  // Wiedergabe pausieren, wenn der Tab im Hintergrund ist (spart Akku)
+  const onVisibility = () => { if (document.hidden && player?.playing) { player.pause(); setPlayIcon(false); } };
+  document.addEventListener('visibilitychange', onVisibility);
+  cleanup = () => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    document.removeEventListener('keydown', onKey);
+    recorderStop?.();
+    player?.destroy(); profile?.destroy(); map?.remove();
+  };
 
   function applyColor() {
     const g = player?.setColorMode(prefs.color);
@@ -506,12 +521,12 @@ async function renderDetail(id) {
   scrub.addEventListener('change', () => { scrubbing = false; });
   $('#sel-rate').onchange = (e) => player?.setRate(Number(e.target.value));
   $('#sel-cam').onchange = (e) => player?.setCamMode(e.target.value);
-  $('#sel-basemap').onchange = (e) => { prefs.basemap = e.target.value; savePrefs(); setBasemap(map, prefs.basemap); };
+  $('#sel-basemap').onchange = (e) => { prefs.basemap = e.target.value; savePrefs(); if (map) setBasemap(map, prefs.basemap); };
   $('#sel-color').onchange = (e) => { prefs.color = e.target.value; savePrefs(); applyColor(); };
   $('#exag').oninput = (e) => {
     prefs.exag = Number(e.target.value); savePrefs();
     $('#exag-v').textContent = `${prefs.exag.toFixed(1)}×`;
-    setExaggeration(map, prefs.exag);
+    if (map) setExaggeration(map, prefs.exag);
   };
   const videoBtn = $('#btn-video');
   videoBtn.onclick = () => {
@@ -523,12 +538,12 @@ async function renderDetail(id) {
     if (recorderStop) { videoBtn.classList.add('rec'); videoBtn.innerHTML = `${icon('player-stop', 16)}Stopp`; setPlayIcon(true); }
   };
 
-  const onKey = (e) => {
+  function onKey(e) {
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range') return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     if (e.code === 'ArrowRight' && player) player.seek(player.t + player.total * 0.02);
     if (e.code === 'ArrowLeft' && player) player.seek(player.t - player.total * 0.02);
-  };
+  }
   document.addEventListener('keydown', onKey);
 
   view.querySelector('.action-row').addEventListener('click', async (e) => {
@@ -555,11 +570,29 @@ async function renderDetail(id) {
     }
   });
 
-  cleanup = () => {
-    document.removeEventListener('keydown', onKey);
-    recorderStop?.();
-    player?.destroy(); profile?.destroy(); map.remove();
-  };
+
+  // Karte zuletzt laden – Seitenleiste und Bedienung sind sofort benutzbar
+  try { map = await createMap($('#map'), { center: [first.lon, first.lat], zoom: 12 }); }
+  catch (e) { toast(e.message, 'error'); return; }
+  if (token !== navToken) { map.remove(); return; }
+
+  map.on('load', () => {
+    setBasemap(map, prefs.basemap);
+    setExaggeration(map, prefs.exag);
+    player = new Player(map, act, an, {
+      onUpdate,
+      onEnd: () => { setPlayIcon(false); recorderStop?.(); },
+      onCamMode: (m) => { $('#sel-cam').value = m; },
+    });
+    $('#sel-rate').value = player.rate;
+    applyColor();
+    player.fit(true);
+    player.camMode = 'overview';
+    $('#sel-cam').value = 'follow';
+    player.refresh();
+    map.once('idle', () => $('#map-loading')?.remove());
+    setTimeout(() => $('#map-loading')?.remove(), 6000);
+  });
 }
 
 function splitsHTML(splits, s) {
@@ -591,7 +624,8 @@ function editDialog(act) {
         act.sport = $('#e-sport', m).value;
         act.stats = analyze(act.points, sportOf(act.sport).speed).summary;
       }
-      await db.put(act); close(); toast('Gespeichert', 'ok'); route();
+      const { points, ...meta } = act; // Spur bleibt unverändert – nur Metadaten schreiben
+      await db.put(meta); close(); toast('Gespeichert', 'ok'); route();
     }
   }));
 }
@@ -654,18 +688,15 @@ async function renderRecord() {
       </div>
     </section>`;
 
-  const map = createMap($('#map'), { zoom: 15, pitch: 50 });
-  let meMarker = null, centered = false;
-  map.on('load', () => {
-    setBasemap(map, prefs.basemap); setExaggeration(map, prefs.exag);
-    map.addSource('rec', { type: 'geojson', data: line([]) });
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1a8fe3';
-    map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 5 } });
-    update(recorder);
-  });
+  const token = navToken;
+  let meMarker = null, centered = false, map = null, previewWatch = null;
+  cleanup = () => {
+    recorder.onUpdate = null;
+    if (previewWatch != null) navigator.geolocation.clearWatch(previewWatch);
+    meMarker?.remove(); map?.remove();
+  };
   function line(pts) { return { type: 'Feature', geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } }; }
 
-  let previewWatch = null;
   if ('geolocation' in navigator && recorder.state.status === 'idle') {
     previewWatch = navigator.geolocation.watchPosition((pos) => {
       recorder.current = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy, ele: pos.coords.altitude };
@@ -696,12 +727,12 @@ async function renderRecord() {
         paused: `<button class="btn primary" data-r="resume">${icon('player-play', 20)}Weiter</button><button class="btn danger solid" data-r="finish">${icon('player-stop', 20)}Beenden</button>`,
       }[st.status];
     }
-    if (map.getSource('rec')) map.getSource('rec').setData(line(st.points));
+    if (map?.getSource('rec')) map.getSource('rec').setData(line(st.points));
     const c = r.current;
-    if (c && map.loaded()) {
+    if (c && map?.loaded()) {
       if (!meMarker) {
         const el = document.createElement('div'); el.className = 'me-dot';
-        meMarker = new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
+        meMarker = new window.maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
       } else meMarker.setLngLat([c.lon, c.lat]);
       if (!centered) { map.jumpTo({ center: [c.lon, c.lat], zoom: 16 }); centered = true; }
       else if (st.status === 'recording') map.easeTo({ center: [c.lon, c.lat], duration: 600 });
@@ -726,11 +757,17 @@ async function renderRecord() {
   recorder.onUpdate = update;
   update(recorder);
 
-  cleanup = () => {
-    recorder.onUpdate = null;
-    if (previewWatch != null) navigator.geolocation.clearWatch(previewWatch);
-    meMarker?.remove(); map.remove();
-  };
+  // Karte zuletzt laden – Bedienung und Messwerte stehen sofort bereit
+  try { map = await createMap($('#map'), { zoom: 15, pitch: 50 }); }
+  catch (e) { toast(e.message, 'error'); return; }
+  if (token !== navToken) { map.remove(); return; }
+  map.on('load', () => {
+    setBasemap(map, prefs.basemap); setExaggeration(map, prefs.exag);
+    map.addSource('rec', { type: 'geojson', data: line([]) });
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1a8fe3';
+    map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 5 } });
+    update(recorder);
+  });
 }
 
 function finishDialog() {
@@ -800,6 +837,7 @@ function hideSplash() {
 splash?.addEventListener('click', hideSplash);
 
 await route();
+preloadMapLib();
 if (recorder.state.status !== 'idle' && location.hash !== '#/record') {
   toast('Eine Aufzeichnung läuft noch. Unter „Aufzeichnen“ fortsetzen.');
 }

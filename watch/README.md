@@ -16,26 +16,50 @@ Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signiert
   2. **Nur Höhe und Puls**, groß, mit Auf-/Abstieg und Pulszone
   3. Daten: Zeit, Distanz, Aufstieg, Abstieg, Verbleibend, Ankunft
   4. Höhenprofil der Tour mit deiner Position
-  5. Steuerung: Uhrzeit, GPS-Genauigkeit, Akku, Pause/Weiter, Beenden
+  5. Steuerung: Uhrzeit, GPS-Genauigkeit, Akku mit **Restlaufzeit-Prognose** aus dem bisherigen Verbrauch der Tour, Pause/Weiter, Beenden
 - **Barometrische Höhe:** Sie wird automatisch kalibriert, am Routenstart mit der bekannten Höhe, sonst über einen GPS-Mittelwert. Das ist viel genauer als die reine GPS-Höhe.
 - **Aufzeichnung** mit GPS, Höhe und Puls. Der Zwischenstand wird laufend gesichert, auch bei einem Absturz. Danach wird sie ans Handy übertragen und dort in 3D abgespielt.
 - **Freie Aufzeichnung** ohne Route.
 - **Startbildschirm** mit Matterhorn-Foto, Datenseiten im Sportuhr-Stil mit Trennlinien und großen Messwerten.
 - **Farben einstellbar:** Akzentfarbe (Gletscher, Alpenglühen, Lärche, Gipfelrot, Gold, Weiß) und Routenfarbe (Magenta, Cyan, Gelb, Rot).
 - Die Zurück-Taste während einer Tour schickt die App in den Hintergrund. Die Aufzeichnung läuft weiter.
+- **Schlaf-Tracking mit Morgenbericht** (siehe unten).
+
+## Schlaf-Tracking
+
+- Die Uhr zeichnet über den **Recorder des Systems** stromsparend Puls (alle 10 Minuten) und Schlafstatus (schläft/wach) auf. Das läuft im Sensor-Chip, auch wenn die App geschlossen ist. Die App muss dafür nur einmal geöffnet worden sein. Ausschalten kannst du es unter Einstellungen → Schlaf-Tracking.
+- Morgens öffnet die App beim ersten Start automatisch den **Schlafbericht**. Wische oder drehe die Lünette:
+  1. Schlafwert 0–100 im Ring mit Bewertung und Schlafdauer
+  2. Hypnogramm mit Tief-, Leicht-, REM-Schlaf und Wachphasen, Einschlaf- und Aufwachzeit
+  3. Dauer und Anteil je Phase
+  4. Ruhepuls, nächtliche Pulsabsenkung und ein Satz Rückmeldung
+  5. Schlafwert der letzten 7 Nächte
+- Im Hauptmenü zeigt der Eintrag **Schlaf** den Wert der letzten Nacht.
+- Beim Synchronisieren gehen die Berichte ans Handy und erscheinen in der Web-App unter **Schlaf** mit Faktoren und Pulsverlauf.
+- Ohne EEG lassen sich Schlafphasen nur schätzen: aus Pulsverlauf, Schlafstatus und dem typischen 90-Minuten-Zyklus. Das ist keine medizinische Messung.
+- Die Recorder-Schnittstelle (`startRecorder`/`readRecorderData`) habe ich nach der Tizen-Dokumentation umgesetzt und mit simulierten Daten getestet. Auf einer echten Uhr konnte ich sie nicht prüfen. Liefert deine Uhr keine Daten, zeigt die App das an.
 
 ## Akku sparen
 
 | Einstellung | Wirkung |
 |---|---|
-| **GPS: Sparsam** | GPS-Punkte werden im Sensor-Chip gesammelt (alle 5 s) und nur alle 2,5 min an die App geliefert. Die Uhr darf dazwischen schlafen. Bei eingeschaltetem Display ortet sie trotzdem live. **Für lange Bergtouren empfohlen.** Nachteil: Der Abweichungsalarm reagiert bei dunklem Display erst mit bis zu 2,5 min Verzögerung. |
-| GPS: Genau | Ortung jede Sekunde, die CPU bleibt wach. Genauer, verbraucht aber deutlich mehr Akku. |
+| **GPS: Smart** (Standard) | GPS-Punkte werden im Sensor-Chip gesammelt (alle 5 s) und nur alle 2,5 min an die App geliefert. Die Uhr darf dazwischen schlafen. Bei eingeschaltetem Display ortet sie live. **Für lange Bergtouren empfohlen.** Nachteil: Der Abweichungsalarm reagiert bei dunklem Display erst mit bis zu 2,5 min Verzögerung. |
+| GPS: Genau | Ortung jede Sekunde, die CPU bleibt wach. Am genauesten, verbraucht aber deutlich mehr Akku. |
+| GPS: Ultra-Sparen | Wie Smart, aber ein Punkt alle 15 s und Auslieferung alle 5 min. Für sehr lange Touren. |
 | **Puls: Sparsam** | Misst 20 s, dann 100 s Pause |
 | **Kartenhelligkeit** | Auf AMOLED-Displays braucht jedes helle Pixel Strom. 35–55 % sparen merklich. |
 
-Außerdem verwendet die App einen schwarzen Hintergrund, zeichnet nur, wenn sich etwas ändert, und zeichnet gar nicht, wenn das Display aus ist. Display-Timeout und „Always On Display“ stellst du in den Uhr-Einstellungen ein. AOD aus spart viel Akku.
+Was die App zusätzlich automatisch macht:
+- **Display aus:** kein Zeichnen, kein Sekundentakt, keine laufenden Barometer-Messungen. Die Höhe wird pro GPS-Paket einmal gemessen und zwischen den Messungen zeitlich interpoliert.
+- **Speichern in Blöcken:** Statt bei jedem Sichern die komplette Spur zu schreiben, wird nur der letzte Block mit 250 Punkten geschrieben. Bei einer 8-Stunden-Tour sind das rechnerisch 0,7 statt 10 MB. Nach jedem GPS-Paket wird gesichert, damit bei einem Absturz nichts verloren geht.
+- **Vereinfachte Route:** Je Zoomstufe werden nur die sichtbar nötigen Routenpunkte gezeichnet, z. B. 121 statt 2.400 bei Zoom 15.
+- **Kacheln als Binärdaten** statt Base64: 25 % weniger Speicher und kein Umrechnen beim Anzeigen.
+- **Akkustand** wird höchstens einmal pro Minute abgefragt.
+- Schwarzer Hintergrund und gedimmte Karte, denn auf AMOLED-Displays verbraucht Schwarz keinen Strom.
 
-Für eine 8-Stunden-Bergtour mit „Sparsam“ sollte der Akku reichen. Messen konnte ich das nicht, deshalb unbedingt vorher bei einer kürzeren Tour testen.
+Display-Timeout und „Always On Display“ stellst du in den Uhr-Einstellungen ein. AOD aus spart viel Akku.
+
+Für eine 8-Stunden-Bergtour mit „Smart“ sollte der Akku reichen. Messen konnte ich das nicht. Teste es deshalb vorher bei einer kürzeren Tour. Die Restlaufzeit-Prognose auf der Steuerseite hilft dabei.
 
 ## Installation auf der Uhr
 

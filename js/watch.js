@@ -1,6 +1,6 @@
 // Handy-Seite „Uhr“: Touren (z. B. von Alpenverein aktiv) an die Galaxy Watch senden
 // und Aufzeichnungen der Uhr abholen – über das Höhenflug-Relay.
-import { routesDb, db, newId } from './db.js';
+import { routesDb, db, sleepDb, newId } from './db.js';
 import { parseFile } from './parsers.js';
 import { analyze, haversine } from './geo.js';
 import { fillElevations } from './elevation.js';
@@ -24,6 +24,22 @@ function relayFetch(path, opts) {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
     return r.json();
   });
+}
+
+/** Schlafberichte der Uhr vom Relay holen und lokal speichern. Gibt die Anzahl neuer Nächte zurück. */
+export async function pullSleep() {
+  if (!watchConf.ok) return 0;
+  const list = await relayFetch(`${watchConf.code}/sleep`);
+  let n = 0;
+  for (const item of list) {
+    const rep = await relayFetch(`${watchConf.code}/sleep/${item.id}`);
+    if (rep?.date && rep.epochs) {
+      const old = await sleepDb.get(rep.date);
+      if (!old || (rep.created || 0) >= (old.created || 0)) { await sleepDb.put({ ...rep, source: 'watch' }); n++; }
+    }
+    await fetch(`${watchConf.relay}/v1/${watchConf.code}/sleep/${item.id}`, { method: 'DELETE' });
+  }
+  return n;
 }
 
 // ---------- Kacheln im Korridor um die Route ----------
@@ -151,8 +167,8 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
         </div>
 
         <div class="panel">
-          <div class="panel-head"><h3>Aufzeichnungen der Uhr</h3><button class="btn sm" id="w-pull">${icon('cloud-download', 16)}Abrufen</button></div>
-          <p class="hint panel-pad" id="w-pull-msg" style="margin:0">Auf der Uhr gespeicherte Touren werden beim Synchronisieren hochgeladen und hier als Aktivitäten übernommen.</p>
+          <div class="panel-head"><h3>Aufzeichnungen und Schlaf</h3><button class="btn sm" id="w-pull">${icon('cloud-download', 16)}Abrufen</button></div>
+          <p class="hint panel-pad" id="w-pull-msg" style="margin:0">Auf der Uhr gespeicherte Touren und Schlafberichte werden beim Synchronisieren hochgeladen und hier übernommen.</p>
         </div>
       </div>
     </section>`;
@@ -221,9 +237,11 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
         }
         await fetch(`${watchConf.relay}/v1/${watchConf.code}/recs/${item.id}`, { method: 'DELETE' });
       }
+      const nights = await pullSleep().catch(() => 0);
+      const sleepTxt = nights ? ` <a href="#/schlaf">${nights} ${nights === 1 ? 'Schlafbericht' : 'Schlafberichte'} ansehen</a>` : '';
       msg.innerHTML = imported
-        ? `${imported} ${imported === 1 ? 'Aktivität' : 'Aktivitäten'} übernommen. <a href="#/activity/${encodeURIComponent(last.id)}">In 3D ansehen</a>`
-        : 'Keine neuen Aufzeichnungen. Auf der Uhr zuerst „Synchronisieren“ tippen.';
+        ? `${imported} ${imported === 1 ? 'Aktivität' : 'Aktivitäten'} übernommen. <a href="#/activity/${encodeURIComponent(last.id)}">In 3D ansehen</a>${sleepTxt}`
+        : nights ? `Keine neuen Touren.${sleepTxt}` : 'Keine neuen Aufzeichnungen. Auf der Uhr zuerst „Synchronisieren“ tippen.';
     } catch (err) { msg.textContent = `Fehler: ${err.message}`; }
     e.target.disabled = false;
   };

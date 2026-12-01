@@ -3,7 +3,9 @@
 Ein kleiner Briefkasten zwischen Handy und Uhr. Er ist nötig, weil eine Web-App auf dem Handy nicht direkt mit einer Tizen-Uhr sprechen kann.
 
 - Das Handy legt Touren ab, die Uhr holt sie ab und löscht sie danach.
-- Die Uhr legt Aufzeichnungen ab, das Handy holt sie ab und löscht sie danach.
+- Die Uhr legt Aufzeichnungen und Schlafberichte ab, das Handy holt sie ab und löscht sie danach.
+
+**Update-Hinweis:** Falls du das Relay schon vor dem Schlaf-Update bei Cloudflare eingerichtet hast, führe `npx wrangler deploy` einmal erneut aus. Sonst lehnt das Relay Schlafberichte ab.
 - Jede Uhr hat einen eigenen 8-stelligen Kopplungscode. Alles verfällt automatisch nach 30 Tagen.
 
 ## Kostenlos bei Cloudflare (empfohlen)

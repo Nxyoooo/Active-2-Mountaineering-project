@@ -130,3 +130,27 @@ small { display: block; color: var(--muted); font-size: 14px; }
 .dots i.on { background: var(--accent); width: 14px; border-radius: 3px; }
 .toast { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #1c2129; padding: 14px 20px;
   border-radius: 18px; font-size: 17px; z-index: 30; text-align: center; max-width: 260px; }
+
+/* ---- Schlafbericht ---- */
+.screen-sleep .page { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.screen-sleep h2 { font: 600 13px var(--num); letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.ring-num { font: 700 70px var(--num); fill: #fff; }
+.sp-date { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+.sp-q { font: 700 22px var(--num); letter-spacing: 1px; margin-top: 2px; }
+.sp-sub { color: #c9d0da; font-size: 15px; }
+#sp-hyp { display: block; }
+.sp-times { display: flex; justify-content: space-between; width: 272px; color: var(--muted); font: 600 15px var(--num); margin-top: 4px; }
+.sp-legend { display: flex; flex-wrap: wrap; justify-content: center; width: 250px; margin-top: 8px; font-size: 12px; color: #c9d0da; }
+.sp-legend span { display: inline-flex; align-items: center; margin: 2px 6px; }
+.sp-legend i, .sp-row i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.sp-row { display: flex; align-items: center; width: 250px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.sp-row:last-child { border-bottom: 0; }
+.sp-row span { flex: 1; text-align: left; }
+.sp-row b { font: 700 24px var(--num); margin-right: 8px; }
+.sp-row em { font-style: normal; color: var(--muted); width: 42px; text-align: right; font-size: 13px; }
+.sp-rec .fld b { font-size: 64px; }
+.sp-rec .fld small .ic { color: #ff5d6c; margin-right: 5px; }
+.sp-fb { font-size: 15px; line-height: 1.35; color: #d7dce4; margin: 12px 52px 0; }
+#sp-week { display: block; }
+.sp-avg { color: var(--muted); font-size: 14px; margin-top: 8px; }
+.sp-avg b { color: #fff; font: 700 20px var(--num); margin-left: 4px; }
