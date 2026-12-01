@@ -246,4 +246,60 @@
     this.sensor = null;
   };
   HF.Baro = Baro;
+
+  // ---------- Kompass (Magnetometer) ----------
+  // Bevorzugt das Orientierungs-Ereignis des Systems (neigungskompensiert). Ersatz: Magnetfeldsensor
+  // von Tizen bei waagrecht gehaltener Uhr. Läuft nur, solange die Kartenseite sichtbar ist.
+  function Compass(onHeading) {
+    this.onHeading = onHeading;
+    this.on = false;
+    this.heading = null;
+    this.sensor = null;
+    var self = this;
+    this._orient = function (e) {
+      var h = null;
+      if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;
+      else if ((e.absolute || e.type === 'deviceorientationabsolute') && e.alpha != null) h = 360 - e.alpha;
+      if (h != null) { self.gotOrient = true; self._set(h); }
+    };
+  }
+  Compass.prototype._set = function (h) {
+    h = (h + 360) % 360;
+    if (this.heading == null) this.heading = h;
+    else { // weich nachführen, kürzester Weg über 0°/360°
+      var d = ((h - this.heading + 540) % 360) - 180;
+      this.heading = (this.heading + d * 0.35 + 360) % 360;
+    }
+    this.onHeading(this.heading);
+  };
+  Compass.prototype.start = function () {
+    var self = this;
+    if (this.on) return;
+    this.on = true; this.gotOrient = false;
+    window.addEventListener('deviceorientationabsolute', this._orient);
+    window.addEventListener('deviceorientation', this._orient);
+    // Ersatz, falls nach 1,5 s kein absolutes Orientierungs-Ereignis kam
+    setTimeout(function () {
+      if (!self.on || self.gotOrient || !hasTizen || !tizen.sensorservice) return;
+      try {
+        self.sensor = tizen.sensorservice.getDefaultSensor('MAGNETIC');
+        self.sensor.start(function () {
+          self.sensor.setChangeListener(function (d) {
+            self._set(Math.atan2(-d.x, d.y) * 180 / Math.PI);
+          }, 100);
+        });
+      } catch (e) { self.sensor = null; }
+    }, 1500);
+  };
+  Compass.prototype.stop = function () {
+    this.on = false;
+    window.removeEventListener('deviceorientationabsolute', this._orient);
+    window.removeEventListener('deviceorientation', this._orient);
+    try { if (this.sensor) { this.sensor.unsetChangeListener(); this.sensor.stop(); } } catch (e) { /* egal */ }
+    this.sensor = null;
+  };
+  Compass.prototype.available = function () {
+    return 'ondeviceorientationabsolute' in window || 'ondeviceorientation' in window || (hasTizen && !!tizen.sensorservice);
+  };
+  HF.Compass = Compass;
 })();

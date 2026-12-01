@@ -17,6 +17,7 @@
   var OPTIONS = {
     gps: [['eco', 'Smart (empfohlen)'], ['precise', 'Genau (1 s)'], ['ultra', 'Ultra-Sparen']],
     sleep: [[true, 'An'], [false, 'Aus']],
+    mapRotate: [[false, 'Nord oben'], [true, 'Blickrichtung (Kompass)']],
     hr: [['on', 'Dauernd'], ['eco', 'Sparsam'], ['off', 'Aus']],
     alarm: [[40, '40 m'], [60, '60 m'], [100, '100 m'], [0, 'Aus']],
     bright: [[1, '100 %'], [0.8, '80 %'], [0.55, '55 %'], [0.35, '35 %']],
@@ -166,7 +167,7 @@
     },
 
     settings: function () {
-      var keys = [['gps', 'GPS'], ['hr', 'Puls'], ['sleep', 'Schlaf-Tracking'], ['alarm', 'Abweichungsalarm'], ['accent', 'Akzentfarbe'], ['routeColor', 'Routenfarbe'], ['bright', 'Kartenhelligkeit']];
+      var keys = [['gps', 'GPS'], ['hr', 'Puls'], ['sleep', 'Schlaf-Tracking'], ['alarm', 'Abweichungsalarm'], ['mapRotate', 'Kartenausrichtung'], ['accent', 'Akzentfarbe'], ['routeColor', 'Routenfarbe'], ['bright', 'Kartenhelligkeit']];
       var items = keys.map(function (k) {
         var sw = (k[0] === 'accent' || k[0] === 'routeColor') ? '<i class="sw" style="background:' + settings[k[0]] + '"></i>' : '';
         return { label: k[1], sub: sw + optLabel(k[0]), action: function () {
@@ -584,7 +585,20 @@
   }
 
   // ---------- Aktivität / Navigation ----------
-  var act = null, gps = null, hrm = null, baro = null, mapView = null, route = null;
+  var act = null, gps = null, hrm = null, baro = null, mapView = null, route = null, compass = null;
+
+  // Kompass nur bei sichtbarer Kartenseite und gewählter Option „Blickrichtung“ (spart Akku)
+  function updateCompass() {
+    var want = !!(settings.mapRotate && act && visible && act.page === 0 && mapView && !mapView.overview);
+    if (!compass) compass = new HF.Compass(function (h) {
+      if (!mapView) return;
+      if (Math.abs(((h - (mapView.rotation || 0) + 540) % 360) - 180) < 2) return;
+      mapView.rotation = h;
+      scheduleDraw();
+    });
+    if (want) compass.start();
+    else { compass.stop(); if (mapView && mapView.rotation) { mapView.rotation = 0; if (act && act.page === 0) drawMap(); } }
+  }
   var PAGES = ['map', 'althr', 'data', 'profile', 'ctrl', 'music'];
   var uiTimer = null, visible = true, lastSave = 0;
   var CHUNK = 250; // Punkte pro gespeichertem Block
@@ -769,7 +783,7 @@
 
   function finish(save) {
     act.stats.time = elapsed();
-    gps && gps.stop(); hrm && hrm.stop(); baro && baro.stop();
+    gps && gps.stop(); hrm && hrm.stop(); baro && baro.stop(); compass && compass.stop();
     clearInterval(uiTimer);
     var a = act, chunks = Math.ceil(a.points.length / CHUNK) + 1;
     act = null; mapView = null;
@@ -822,7 +836,7 @@
     mapView.zoom = HF.storageGet('hf-zoom', 15);
     if (route) mapView.fitRoute();
     mapView.setTrack(act.points);
-    $('#mapc').onclick = function () { mapView.overview = !mapView.overview && !!route; drawMap(); };
+    $('#mapc').onclick = function () { mapView.overview = !mapView.overview && !!route; drawMap(); updateCompass(); };
     $('#b-pause').onclick = function () { setPaused(act.status === 'running'); };
     $('#b-stop').onclick = function () {
       var c = $('#b-stop');
@@ -855,6 +869,7 @@
     act.profDrawn = null; // Höhenprofil beim Anzeigen neu zeichnen
     updateUI();
     if (act.page === 0) drawMap();
+    updateCompass();
   }
 
   var drawPending = false;
@@ -1008,6 +1023,7 @@
     if (gps) gps.setLive(visible);
     if (baro) baro.setLive(visible);
     if (act) startUiTimer();
+    updateCompass();
     if (visible && act) { updateUI(); drawMap(); }
     if (!visible && act) persist();
   });

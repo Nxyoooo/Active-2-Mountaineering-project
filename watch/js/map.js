@@ -92,6 +92,7 @@
     this.brightness = 0.8;
     this.onNeedDraw = onNeedDraw;
     this.simple = {};     // vereinfachte Route je Zoomstufe
+    this.rotation = 0;    // Blickrichtung in Grad (0 = Norden oben)
     this.stats = { frames: 0 };
   }
 
@@ -182,6 +183,12 @@
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, S, S);
 
+    // Drehung nach Blickrichtung (nicht in der Übersicht); der runde Bildausschnitt braucht dann
+    // keine zusätzlichen Kacheln, weil ein Kreis bei jeder Drehung im gleichen Quadrat liegt
+    var rot = this.overview ? 0 : (this.rotation || 0);
+    ctx.save();
+    if (rot) { ctx.translate(half, half); ctx.rotate(-rot * Math.PI / 180); ctx.translate(-half, -half); }
+
     // Kacheln (gedimmt → spart Strom auf dem AMOLED-Display)
     var zi = Math.max(0, Math.min(MAXZ, Math.round(z)));
     var ts = 256 * Math.pow(2, z - zi);
@@ -246,6 +253,7 @@
         dot(ctx, mx, my, 8, '#2fb7ff');
       }
     }
+    ctx.restore();
     // Maßstab
     var lat = (this.pos || this.center || { lat: r ? r.lat[0] : 0 }).lat;
     var mpp = 156543.03 * Math.cos(lat * Math.PI / 180) / scale;
@@ -258,17 +266,18 @@
     ctx.beginPath(); ctx.moveTo(half - w / 2, S - 64); ctx.lineTo(half + w / 2, S - 64); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(len >= 1000 ? len / 1000 + ' km' : len + ' m', half, S - 67);
-    drawCompass(ctx, S);
+    drawCompass(ctx, S, rot);
   };
 
-  // Kompassring am runden Rand: Karte ist nach Norden ausgerichtet → N oben, O rechts, S unten, W links
-  function drawCompass(ctx, S) {
+  // Kompassring am runden Rand: N, O, S, W – bei gedrehter Karte wandern die Buchstaben mit
+  function drawCompass(ctx, S, rot) {
+    rot = rot || 0;
     var c = S / 2, i, a, r1, r0 = c - 3;
     ctx.save();
     ctx.lineCap = 'round';
     for (i = 0; i < 72; i++) {
       if (i % 18 === 0) continue; // Platz für die Buchstaben
-      a = i * 5 * Math.PI / 180;
+      a = (i * 5 - rot) * Math.PI / 180;
       r1 = r0 - (i % 6 === 0 ? 10 : 5);
       ctx.beginPath();
       ctx.moveTo(c + Math.sin(a) * r0, c - Math.cos(a) * r0);
@@ -279,7 +288,7 @@
     ctx.font = '700 17px Barlow, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     [['N', 0], ['O', 90], ['S', 180], ['W', 270]].forEach(function (d) {
-      a = d[1] * Math.PI / 180;
+      a = (d[1] - rot) * Math.PI / 180;
       var x = c + Math.sin(a) * (r0 - 9), y = c - Math.cos(a) * (r0 - 9);
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(d[0], x, y);
       ctx.fillStyle = d[0] === 'N' ? '#ff4d4d' : '#fff'; ctx.fillText(d[0], x, y);
