@@ -10,9 +10,11 @@ import { fmtDist, fmtEle, fmtDate, esc } from './format.js';
 
 const TILE_URL = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
 const KB_PER_TILE = 28;
+const DEFAULT_RELAY = 'https://matterwatch-relay.cosmichub123123.workers.dev';
 
 export const watchConf = {
-  get relay() { return (localStorage.getItem('hf-relay') || '').replace(/\/+$/, ''); },
+  // Standard: eigenes Cloudflare-Relay; in der Seite „Uhr“ überschreibbar
+  get relay() { return (localStorage.getItem('hf-relay') || DEFAULT_RELAY).replace(/\/+$/, ''); },
   set relay(v) { localStorage.setItem('hf-relay', v.trim()); },
   get code() { return localStorage.getItem('hf-watch-code') || ''; },
   set code(v) { localStorage.setItem('hf-watch-code', v); },
