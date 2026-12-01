@@ -90,6 +90,7 @@
         items.push(
           { label: 'Touren', ic: 'route', sub: tours.length ? tours.length + ' auf der Uhr' : 'Vom Handy senden', action: function () { go('tours'); } },
           { label: 'Freie Aufzeichnung', ic: 'player-record', sub: 'ohne Route', action: function () { startActivity(null); } },
+          { label: 'Musik', ic: 'music', sub: 'Player auf der Uhr steuern', action: function () { go('music'); } },
           { label: 'Schlaf', ic: 'zzz', sub: night ? '<i class="sw" style="background:' + HFSleep.quality(night.score).color + '"></i>' + night.score + ' · ' + night.rating : (settings.sleep ? 'Nachts tragen' : 'Tracking aus'), action: function () { go('sleep'); } },
           { label: 'Synchronisieren', ic: 'refresh', sub: pending ? pending + ' ausstehend' : 'Code ' + fmtPair(), action: function () { go('sync'); } },
           { label: 'Aufzeichnungen', ic: 'list-details', sub: recs.length + ' gespeichert', action: function () { go('recs'); } },
@@ -190,6 +191,14 @@
       list('Einstellungen', items);
     },
 
+    music: function () {
+      app.innerHTML = '<div class="music-screen">' + musicHTML() + '</div>';
+      var root = app.querySelector('.music-screen');
+      bindMusic(root);
+      refreshMusic(root);
+      musicTimer = setInterval(function () { if (current.name === 'music' && visible) refreshMusic(root); else { clearInterval(musicTimer); musicTimer = null; } }, 2000);
+    },
+
     sleep: function () {
       app.innerHTML = '<div class="center-screen"><h1>Schlaf</h1><p class="muted">Werte die Nacht aus …</p></div>';
       refreshSleep().then(function () { return HF.store.all('sleep'); }).then(function (nights) {
@@ -220,6 +229,43 @@
       sync(function () {}, true).then(function (msg) { var m = $('#sum-msg'); if (m) m.textContent = msg; });
     }
   };
+
+  // ---------- Musik ----------
+  var musicTimer = null;
+  function musicHTML() {
+    return '<div class="mu"><small class="mu-app" data-m="app">Musik</small><div class="mu-title" data-m="title">–</div><div class="mu-artist" data-m="artist"></div>' +
+      '<div class="mu-ctrl"><button class="mu-btn" data-m="prev" aria-label="Zurück">' + HF.icon('player-skip-back', 28) + '</button>' +
+      '<button class="mu-btn play" data-m="toggle" aria-label="Abspielen">' + HF.icon('player-play', 34) + '</button>' +
+      '<button class="mu-btn" data-m="next" aria-label="Weiter">' + HF.icon('player-skip-forward', 28) + '</button></div>' +
+      '<div class="mu-vol">' + HF.icon('volume', 16) + '<i><b data-m="vol"></b></i></div><small class="mu-hint">Lünette: Lautstärke</small></div>';
+  }
+  function bindMusic(root) {
+    root.querySelector('[data-m=prev]').onclick = function () { HF.music.prev(); setTimeout(function () { refreshMusic(root); }, 400); };
+    root.querySelector('[data-m=next]').onclick = function () { HF.music.next(); setTimeout(function () { refreshMusic(root); }, 400); };
+    root.querySelector('[data-m=toggle]').onclick = function () { HF.music.toggle(); setTimeout(function () { refreshMusic(root); }, 400); };
+  }
+  function refreshMusic(root) {
+    if (!root) return;
+    var q = function (k) { return root.querySelector('[data-m=' + k + ']'); };
+    if (!HF.music.available()) {
+      q('title').textContent = 'Nicht verfügbar';
+      q('artist').textContent = 'Musiksteuerung braucht die Uhr (Tizen).';
+      return;
+    }
+    HF.music.state(function (st) {
+      q('app').textContent = st ? st.app : 'Musik';
+      q('title').textContent = st && st.title ? st.title : 'Keine Wiedergabe';
+      q('artist').textContent = st ? st.artist : 'Starte Musik auf der Uhr, z. B. in Samsung Music.';
+      q('toggle').innerHTML = HF.icon(st && st.playing ? 'player-pause' : 'player-play', 34);
+    });
+    var v = HF.music.getVolume();
+    q('vol').style.width = v == null ? '0' : Math.round(v * 100) + '%';
+  }
+  function musicVolume(root, up) {
+    var v = up ? HF.music.volumeUp() : HF.music.volumeDown();
+    var b = root.querySelector('[data-m=vol]');
+    if (b && v != null) b.style.width = Math.round(v * 100) + '%';
+  }
 
   function fmtPair() { return pair.slice(0, 4) + ' ' + pair.slice(4); }
 
@@ -459,7 +505,7 @@
 
   // ---------- Aktivität / Navigation ----------
   var act = null, gps = null, hrm = null, baro = null, mapView = null, route = null;
-  var PAGES = ['map', 'althr', 'data', 'profile', 'ctrl'];
+  var PAGES = ['map', 'althr', 'data', 'profile', 'ctrl', 'music'];
   var uiTimer = null, visible = true, lastSave = 0;
   var CHUNK = 250; // Punkte pro gespeichertem Block
 
@@ -684,8 +730,10 @@
       '<div class="page" data-p="profile"><h2 id="p-title">Höhenprofil</h2><canvas id="profc" width="270" height="120"></canvas><div class="p-info" id="p-info"></div></div>' +
       '<div class="page" data-p="ctrl"><div class="clock" id="c-clock"></div><div class="status" id="c-status"></div>' +
         '<button class="btn accent" id="b-pause">' + HF.icon('player-pause', 20) + 'Pause</button><button class="btn danger" id="b-stop">' + HF.icon('player-stop', 20) + 'Beenden</button></div>' +
+      '<div class="page" data-p="music">' + musicHTML() + '</div>' +
       '<div class="dots">' + PAGES.map(function () { return '<i></i>'; }).join('') + '</div>';
 
+    bindMusic(app.querySelector('[data-p=music]'));
     mapView = new HF.MapView($('#mapc'), function () { if (visible && act && act.page === 0) scheduleDraw(); });
     mapView.route = route;
     mapView.brightness = settings.bright;
@@ -814,6 +862,8 @@
         HF.drawProfile($('#profc'), d, e, d[d.length - 1], settings.accent);
         info.textContent = st.maxAlt != null ? 'Höchster Punkt ' + HF.fmtNum(st.maxAlt) + ' m' : 'Noch keine Höhendaten';
       }
+    } else if (page === 'music') {
+      refreshMusic(app.querySelector('[data-p=music]'));
     } else if (page === 'ctrl') {
       $('#c-clock').textContent = HF.fmtClock(Date.now());
       var b = $('#b-pause');
@@ -848,10 +898,12 @@
         HF.storageSet('hf-zoom', mapView.zoom);
         drawMap();
       } else if (act.page === 0 && mapView) { mapView.overview = false; drawMap(); }
+      else if (PAGES[act.page] === 'music') musicVolume(app.querySelector('[data-p=music]'), cw);
       else showPage(act.page + (cw ? 1 : -1));
       return;
     }
     if (pager) { pager.go(cw ? 1 : -1); return; }
+    if (current && current.name === 'music') { musicVolume(app, cw); return; }
     var l = app.querySelector('.list');
     if (l) l.scrollTop += cw ? 70 : -70;
   }

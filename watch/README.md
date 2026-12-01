@@ -17,6 +17,7 @@ Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signiert
   3. Daten: Zeit, Distanz, Aufstieg, Abstieg, Verbleibend, Ankunft
   4. Höhenprofil der Tour mit deiner Position
   5. Steuerung: Uhrzeit, GPS-Genauigkeit, Akku mit **Restlaufzeit-Prognose** aus dem bisherigen Verbrauch der Tour, Pause/Weiter, Beenden
+  6. Musik: Play/Pause, Titel vor/zurück, Lautstärke mit der Lünette
 - **Barometrische Höhe:** Sie wird automatisch kalibriert, am Routenstart mit der bekannten Höhe, sonst über einen GPS-Mittelwert. Das ist viel genauer als die reine GPS-Höhe.
 - **Aufzeichnung** mit GPS, Höhe und Puls. Der Zwischenstand wird laufend gesichert, auch bei einem Absturz. Danach wird sie ans Handy übertragen und dort in 3D abgespielt.
 - **Freie Aufzeichnung** ohne Route.
@@ -24,6 +25,9 @@ Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signiert
 - **Farben einstellbar:** Akzentfarbe (Gletscher, Alpenglühen, Lärche, Gipfelrot, Gold, Weiß) und Routenfarbe (Magenta, Cyan, Gelb, Rot).
 - Die Zurück-Taste während einer Tour schickt die App in den Hintergrund. Die Aufzeichnung läuft weiter.
 - **Schlaf-Tracking mit Morgenbericht** (siehe unten).
+- **Musiksteuerung:** Menüpunkt **Musik** und als sechste Seite während einer Tour. Mit Play/Pause, vorheriger und nächster Titel, Titel- und Interpretenanzeige. Die Lünette regelt die Lautstärke.
+  - Gesteuert wird der Player, der **auf der Uhr** läuft (z. B. Samsung Music oder Spotify auf der Uhr, sofern er die Tizen-Mediensteuerung anbietet). Am besten mit Bluetooth-Kopfhörern an der Uhr. So brauchst du am Berg kein Handy.
+  - Musik, die auf dem **Handy** läuft, können Apps von Drittanbietern auf der Uhr nicht steuern. Dafür bleibt Samsungs eingebauter Musik-Controller.
 
 ## Schlaf-Tracking
 

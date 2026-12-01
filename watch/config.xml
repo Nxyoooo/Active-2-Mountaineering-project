@@ -17,6 +17,8 @@
     <tizen:privilege name="http://tizen.org/privilege/healthinfo"/>
     <tizen:privilege name="http://tizen.org/privilege/power"/>
     <tizen:privilege name="http://tizen.org/privilege/haptic"/>
+    <tizen:privilege name="http://tizen.org/privilege/mediacontroller.client"/>
+    <tizen:privilege name="http://tizen.org/privilege/volume.set"/>
     <tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>
     <access origin="*" subdomains="true"/>
     <tizen:content-security-policy>default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'</tizen:content-security-policy>
