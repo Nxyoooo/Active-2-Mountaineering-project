@@ -13,24 +13,30 @@ set "SDB=%TOOLS%\sdb.exe"
 set "PROFILE=matterwatch"
 set "OUT=%TEMP%\matterwatch-build"
 
-if not exist "%CLI%" (echo Tizen-CLI nicht gefunden: %CLI% & exit /b 1)
+if not exist "%CLI%" (echo Tizen-CLI nicht gefunden: %CLI% & goto fail)
 
 echo [1/4] Dateien sammeln ...
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%"
 robocopy "%~dp0." "%OUT%" /E /XF README.md install.bat .project .tproject *.wgt /XD .buildResult .sign >nul
-if errorlevel 8 (echo Kopieren fehlgeschlagen & exit /b 1)
+if errorlevel 8 (echo Kopieren fehlgeschlagen & goto fail)
 
 echo [2/4] Verpacken und signieren mit Profil "%PROFILE%" ...
 call "%CLI%" package -t wgt -s %PROFILE% -- "%OUT%"
 set "WGT="
 for %%f in ("%OUT%\*.wgt") do set "WGT=%%f"
-if not defined WGT (echo Keine .wgt erzeugt - Profilname oder Passwort pruefen. & exit /b 1)
+if not defined WGT (echo Keine .wgt erzeugt - Profilname oder Passwort pruefen. & goto fail)
 
 echo [3/4] Auf die Uhr installieren ...
 "%SDB%" install "%WGT%"
-if errorlevel 1 (echo Installation fehlgeschlagen - Meldung oben bitte notieren. & exit /b 1)
+if errorlevel 1 (echo Installation fehlgeschlagen - Meldung oben bitte notieren. & goto fail)
 
 echo [4/4] App starten ...
 "%SDB%" shell app_launcher -s MttrWtch01.Matterwatch
 echo Fertig.
+pause
+exit /b 0
+
+:fail
+pause
+exit /b 1
