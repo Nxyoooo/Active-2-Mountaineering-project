@@ -69,14 +69,14 @@ small { display: block; color: var(--muted); font-size: 14px; }
 /* ---- Aktivität ---- */
 .page { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 #mapc { position: absolute; left: 0; top: 0; }
-.m-top { position: absolute; top: 22px; left: 0; right: 0; text-align: center; pointer-events: none; }
+.m-top { position: absolute; top: 34px; left: 0; right: 0; text-align: center; pointer-events: none; }
 .m-top small { color: #c9d0da; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
 .m-top b { font: 700 28px/1 var(--num); }
 .m-top, .m-bot { text-shadow: 0 0 4px #000, 0 0 10px #000; }
-.m-bot { position: absolute; bottom: 88px; left: 0; right: 0; display: flex; justify-content: center; font: 600 20px var(--num); pointer-events: none; }
+.m-bot { position: absolute; bottom: 106px; left: 0; right: 0; display: flex; justify-content: center; font: 600 20px var(--num); pointer-events: none; }
 .m-bot span + span, .m-bot em { margin-left: 14px; }
 .m-bot em { font-style: normal; color: #ffd166; }
-.banner { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); background: #e0263a; color: #fff;
+.banner { position: absolute; top: 88px; left: 50%; transform: translateX(-50%); background: #e0263a; color: #fff;
   height: 34px; padding: 0 12px; border-radius: 17px; font-size: 16px; font-weight: 700; white-space: nowrap; pointer-events: none; display: flex; align-items: center; }
 .banner > .ic { margin-right: 6px; }
 .arrow { display: inline-flex; margin-left: 8px; }
@@ -203,3 +203,5 @@ small { display: block; color: var(--muted); font-size: 14px; }
 .wx-grid b { font: 700 26px/1.1 var(--num); }
 .wx-grid b.sm { font-size: 19px; }
 .wx-grid b i { font-style: normal; font-size: 13px; color: var(--muted); margin-left: 2px; }
+
+.screen-act .dots { bottom: 32px; }

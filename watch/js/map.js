@@ -253,12 +253,39 @@
     var len = nice[0];
     for (var s = 0; s < nice.length; s++) if (nice[s] / mpp < 80) len = nice[s];
     var w = len / mpp;
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(half - w / 2 - 6, S - 62, w + 12, 20);
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(half - w / 2 - 6, S - 78, w + 12, 20);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(half - w / 2, S - 48); ctx.lineTo(half + w / 2, S - 48); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(half - w / 2, S - 64); ctx.lineTo(half + w / 2, S - 64); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(len >= 1000 ? len / 1000 + ' km' : len + ' m', half, S - 51);
+    ctx.fillText(len >= 1000 ? len / 1000 + ' km' : len + ' m', half, S - 67);
+    drawCompass(ctx, S);
   };
+
+  // Kompassring am runden Rand: Karte ist nach Norden ausgerichtet → N oben, O rechts, S unten, W links
+  function drawCompass(ctx, S) {
+    var c = S / 2, i, a, r1, r0 = c - 3;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (i = 0; i < 72; i++) {
+      if (i % 18 === 0) continue; // Platz für die Buchstaben
+      a = i * 5 * Math.PI / 180;
+      r1 = r0 - (i % 6 === 0 ? 10 : 5);
+      ctx.beginPath();
+      ctx.moveTo(c + Math.sin(a) * r0, c - Math.cos(a) * r0);
+      ctx.lineTo(c + Math.sin(a) * r1, c - Math.cos(a) * r1);
+      ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = i % 6 === 0 ? 4 : 3; ctx.stroke();
+      ctx.strokeStyle = i % 6 === 0 ? '#fff' : 'rgba(255,255,255,.7)'; ctx.lineWidth = i % 6 === 0 ? 2 : 1.2; ctx.stroke();
+    }
+    ctx.font = '700 17px Barlow, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    [['N', 0], ['O', 90], ['S', 180], ['W', 270]].forEach(function (d) {
+      a = d[1] * Math.PI / 180;
+      var x = c + Math.sin(a) * (r0 - 9), y = c - Math.cos(a) * (r0 - 9);
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(d[0], x, y);
+      ctx.fillStyle = d[0] === 'N' ? '#ff4d4d' : '#fff'; ctx.fillText(d[0], x, y);
+    });
+    ctx.restore();
+  }
 
   function dot(ctx, x, y, r, color) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);

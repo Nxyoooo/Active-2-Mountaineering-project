@@ -12,7 +12,7 @@ Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signiert
   - **Abweichungsalarm:** Die Uhr vibriert, sobald du mehr als 40/60/100 m neben der Route bist. Ein Pfeil zeigt zurück zur Route.
   - Vibration bei Ankunft am Ziel
 - **Anzeigen** (wischen oder Lünette drehen):
-  1. Karte. Die Lünette zoomt, Tippen wechselt zwischen deiner Position und der ganzen Tour.
+  1. Karte mit **Kompassring** am Rand (N, O, S, W, Skalenstriche). Die Karte ist nach Norden ausgerichtet. Die Lünette zoomt, Tippen wechselt zwischen deiner Position und der ganzen Tour.
   2. **Nur Höhe und Puls**, groß, mit Auf-/Abstieg und Pulszone
   3. Daten: Zeit, Distanz, Aufstieg, Abstieg, Verbleibend, Ankunft
   4. Höhenprofil der Tour mit deiner Position
