@@ -25,6 +25,13 @@ Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signiert
 - **Farben einstellbar:** Akzentfarbe (Gletscher, Alpenglühen, Lärche, Gipfelrot, Gold, Weiß) und Routenfarbe (Magenta, Cyan, Gelb, Rot).
 - Die Zurück-Taste während einer Tour schickt die App in den Hintergrund. Die Aufzeichnung läuft weiter.
 - **Schlaf-Tracking mit Morgenbericht** (siehe unten).
+- **Wettervorhersage** (Menüpunkt **Wetter**, Daten von Open-Meteo, kostenlos und ohne Schlüssel). Wischen oder Lünette:
+  1. Jetzt: Temperatur, Wetterlage, gefühlte Temperatur, Wind
+  2. Die nächsten Stunden mit Regenwahrscheinlichkeit
+  3. 3 Tage mit Höchst- und Tiefstwert
+  4. **Bergwetter am Gipfel der zuletzt geladenen Tour**: Temperatur auf Gipfelhöhe, Böen, Nullgradgrenze, Sonnenauf- und -untergang
+  - **Gewitterwarnung:** Ist in den nächsten 12 Stunden ein Gewitter vorhergesagt, erscheint ein roter Hinweis, auch auf der Steuerseite während einer Tour.
+  - Die Vorhersage wird beim Synchronisieren und beim Öffnen (wenn älter als 1 Stunde) geladen und gespeichert. Am Berg ohne Netz siehst du den letzten Stand mit Uhrzeit.
 - **Musiksteuerung:** Menüpunkt **Musik** und als sechste Seite während einer Tour. Mit Play/Pause, vorheriger und nächster Titel, Titel- und Interpretenanzeige. Die Lünette regelt die Lautstärke.
   - Gesteuert wird der Player, der **auf der Uhr** läuft (z. B. Samsung Music oder Spotify auf der Uhr, sofern er die Tizen-Mediensteuerung anbietet). Am besten mit Bluetooth-Kopfhörern an der Uhr. So brauchst du am Berg kein Handy.
   - Musik, die auf dem **Handy** läuft, können Apps von Drittanbietern auf der Uhr nicht steuern. Dafür bleibt Samsungs eingebauter Musik-Controller.

@@ -94,7 +94,7 @@ Was dahintersteckt:
 
 ## Galaxy Watch als Wander-/Bergsteiger-Uhr
 
-Der Ordner `watch/` enthält eine Tizen-App für die **Galaxy Watch Active2** mit Offline-Karte, Routen-Navigation, Abweichungsalarm, barometrischer Höhe, Puls, Akku-Sparmodi und **Schlaf-Tracking mit Morgenbericht**.
+Der Ordner `watch/` enthält eine Tizen-App für die **Galaxy Watch Active2** mit Offline-Karte, Routen-Navigation, Abweichungsalarm, barometrischer Höhe, Puls, Akku-Sparmodi, **Schlaf-Tracking mit Morgenbericht**, **Bergwetter mit Gewitterwarnung** und **Musiksteuerung**.
 Touren schickst du vom Handy (Seite **Uhr**, z. B. als GPX von Alpenverein aktiv) drahtlos über ein kleines Relay (`relay/`) an die Uhr. Aufzeichnungen und Schlafberichte der Uhr kommen auf demselben Weg zurück.
 Details: [`watch/README.md`](watch/README.md) und [`relay/README.md`](relay/README.md).
 
@@ -130,6 +130,7 @@ vendor/fonts/         Inter und Barlow Semi Condensed (SIL Open Font License)
 
 - Karte: [MapLibre GL JS](https://maplibre.org) (BSD-3)
 - Satellitenbilder: Esri World Imagery. Die freie Nutzung ist für nicht-kommerzielle bzw. geringe Nutzung gedacht. Für ein echtes Produkt einen eigenen Anbieter mit API-Key nehmen (z. B. MapTiler, Mapbox oder Esri Developer).
+- Wetter (Uhr): [Open-Meteo](https://open-meteo.com) (CC BY 4.0)
 - Gelände: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, offen)
 - Topo-Karte: © OpenStreetMap-Mitwirkende, © OpenTopoMap (CC-BY-SA)
 - Icons: [Tabler Icons](https://tabler.io/icons) (MIT)

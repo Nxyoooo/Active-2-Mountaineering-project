@@ -90,6 +90,7 @@
         items.push(
           { label: 'Touren', ic: 'route', sub: tours.length ? tours.length + ' auf der Uhr' : 'Vom Handy senden', action: function () { go('tours'); } },
           { label: 'Freie Aufzeichnung', ic: 'player-record', sub: 'ohne Route', action: function () { startActivity(null); } },
+          weatherItem(),
           { label: 'Musik', ic: 'music', sub: 'Player auf der Uhr steuern', action: function () { go('music'); } },
           { label: 'Schlaf', ic: 'zzz', sub: night ? '<i class="sw" style="background:' + HFSleep.quality(night.score).color + '"></i>' + night.score + ' · ' + night.rating : (settings.sleep ? 'Nachts tragen' : 'Tracking aus'), action: function () { go('sleep'); } },
           { label: 'Synchronisieren', ic: 'refresh', sub: pending ? pending + ' ausstehend' : 'Code ' + fmtPair(), action: function () { go('sync'); } },
@@ -191,6 +192,17 @@
       list('Einstellungen', items);
     },
 
+    weather: function () {
+      var draw = function () { if (current.name === 'weather') weatherPages(); };
+      draw();
+      var here = HF.weather.cached('here');
+      if (!here || Date.now() - here.t > 60 * 60000) {
+        latestTour().then(function (t) { return HF.weather.refresh(t); }).then(function (n) {
+          if (n) draw(); else if (current.name === 'weather' && !HF.weather.cached('here')) toast('Keine Verbindung – Wetter beim nächsten Sync');
+        });
+      }
+    },
+
     music: function () {
       app.innerHTML = '<div class="music-screen">' + musicHTML() + '</div>';
       var root = app.querySelector('.music-screen');
@@ -229,6 +241,70 @@
       sync(function () {}, true).then(function (msg) { var m = $('#sum-msg'); if (m) m.textContent = msg; });
     }
   };
+
+  // ---------- Wetter ----------
+  function latestTour() {
+    return HF.store.all('tours').then(function (tours) {
+      var t = null;
+      tours.forEach(function (x) { if (!t || (x.receivedAt || 0) > (t.receivedAt || 0)) t = x; });
+      return t;
+    });
+  }
+  function deg(v) { return v == null ? '–' : Math.round(v) + '°'; }
+  function weatherItem() {
+    var v = HF.weather.view(HF.weather.cached('here'));
+    return { label: 'Wetter', ic: v ? v.now.w.ic : 'sun-low', sub: v ? deg(v.now.temp) + ' · ' + v.now.w.text + (v.storm ? ' · Gewitter!' : '') : 'Vorhersage laden', action: function () { go('weather'); } };
+  }
+  function ageText(v) {
+    var m = Math.round(v.age / 60000);
+    return m < 2 ? 'gerade aktualisiert' : m < 90 ? 'Stand vor ' + m + ' min' : 'Stand ' + new Date(v.fetched).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function stormBox(v) {
+    return v && v.storm ? '<div class="wx-storm">' + HF.icon('cloud-storm', 18) + 'Gewitter möglich ab ' + HF.fmtClock(v.storm) + '</div>' : '';
+  }
+  function weatherPages() {
+    var here = HF.weather.view(HF.weather.cached('here')), tour = HF.weather.view(HF.weather.cached('tour'));
+    if (!here && !tour) {
+      app.innerHTML = '<div class="center-screen"><h1>Wetter</h1><div class="wx-ic">' + HF.icon('sun-low', 46) + '</div><p class="muted">Lade Vorhersage …<br>Die Uhr braucht dafür Internet über das Handy oder WLAN.</p></div>';
+      return;
+    }
+    var v = here || tour;
+    var hours = v.hours.map(function (h) {
+      return '<div class="wx-row"><span>' + new Date(h.t).getHours() + ' Uhr</span>' + HF.icon(h.w.ic, 22) + '<b>' + deg(h.temp) + '</b><em>' + (h.rain != null ? h.rain + ' %' : '') + '</em></div>';
+    }).join('');
+    var days = v.days.map(function (d, k) {
+      var name = k === 0 ? 'Heute' : new Date(d.t).toLocaleDateString('de-DE', { weekday: 'short' });
+      return '<div class="wx-row"><span>' + name + '</span>' + HF.icon(d.w.ic, 22) + '<b>' + deg(d.max) + '<small> / ' + deg(d.min) + '</small></b><em>' + (d.rain != null ? d.rain + ' %' : '') + '</em></div>';
+    }).join('');
+    var m = tour || here, today = m.days[0] || {};
+    var mountain = '<div class="page wx-mtn"><h2>' + (tour ? HF.esc(m.label) : 'Bergwetter') + '</h2>' +
+      (tour ? '<small class="wx-sub">' + HF.icon('map-pin', 14) + 'Gipfel ' + HF.fmtNum(m.ele) + ' m</small>' : '') +
+      '<div class="wx-grid">' +
+      '<div><small>Temperatur</small><b>' + deg(m.now.temp) + '</b></div>' +
+      '<div><small>Böen</small><b>' + (m.now.gust != null ? Math.round(m.now.gust) : '–') + '<i>km/h</i></b></div>' +
+      '<div><small>Nullgradgrenze</small><b>' + (m.zeroMax != null ? HF.fmtNum(Math.round(m.zeroMax / 50) * 50) : '–') + '<i>m</i></b></div>' +
+      '<div><small>Sonne</small><b class="sm">' + (today.sunrise ? HF.fmtClock(today.sunrise) + '–' + HF.fmtClock(today.sunset) : '–') + '</b></div>' +
+      '</div>' + (m.storm ? stormBox(m) : '<div class="wx-ok">' + HF.icon('check', 16) + 'Kein Gewitter in den nächsten 12 h</div>') + '</div>';
+    var pages = [
+      '<div class="page wx-now"><small class="wx-place">' + HF.icon('map-pin', 13) + HF.esc(v.label) + '</small><div class="wx-ic">' + HF.icon(v.now.w.ic, 52) + '</div>' +
+        '<b class="wx-temp">' + deg(v.now.temp) + '</b><div class="wx-text">' + v.now.w.text + '</div>' +
+        '<small>Gefühlt ' + deg(v.now.feel) + ' · Wind ' + (v.now.wind != null ? Math.round(v.now.wind) : '–') + ' km/h</small>' +
+        stormBox(v) + '<small class="wx-age">' + ageText(v) + '</small></div>',
+      '<div class="page wx-list"><h2>Nächste Stunden</h2>' + hours + '</div>',
+      '<div class="page wx-list"><h2>3 Tage</h2>' + days + '</div>',
+      mountain
+    ];
+    app.className = 'screen-weather';
+    app.innerHTML = pages.join('') + '<div class="dots">' + pages.map(function () { return '<i></i>'; }).join('') + '</div>';
+    var show = function (i) {
+      pager.i = (i + pages.length) % pages.length;
+      app.querySelectorAll('.page').forEach(function (p, k) { p.style.display = k === pager.i ? '' : 'none'; });
+      app.querySelectorAll('.dots i').forEach(function (d, k) { d.className = k === pager.i ? 'on' : ''; });
+    };
+    var keep = pager && current.name === 'weather' ? pager.i : 0;
+    pager = { n: pages.length, i: 0, go: function (d) { show(this.i + d); } };
+    show(keep);
+  }
 
   // ---------- Musik ----------
   var musicTimer = null;
@@ -420,6 +496,10 @@
           });
         });
       }, Promise.resolve());
+    }).then(function () {
+      if (uploadOnly) return;
+      progress('Lade Wetter …');
+      return latestTour().then(function (t) { return HF.weather.refresh(t); });
     }).then(function () {
       return HF.store.all('tours');
     }).then(function (tours) {
@@ -873,7 +953,9 @@
         var gpsTxt = { ok: 'GPS' + (act.fix && act.fix.acc ? ' ±' + Math.round(act.fix.acc) + ' m' : ' bereit'), searching: 'GPS sucht …', denied: 'GPS verweigert' }[act.gpsStatus] || '';
         var mode = { eco: 'Smart', precise: 'Genau', ultra: 'Ultra' }[settings.gps] || '';
         var el = $('#c-status');
-        if (el) el.innerHTML = HF.esc(gpsTxt + ' · ' + mode) + (lvl != null ? '<br>' + HF.icon('battery-3', 15) + ' ' + lvl + ' %' + batteryForecast(lvl) : '');
+        var wv = HF.weather.view(HF.weather.cached('tour')) || HF.weather.view(HF.weather.cached('here'));
+        if (el) el.innerHTML = HF.esc(gpsTxt + ' · ' + mode) + (lvl != null ? '<br>' + HF.icon('battery-3', 15) + ' ' + lvl + ' %' + batteryForecast(lvl) : '') +
+          (wv && wv.storm ? '<br><span class="wx-warn">' + HF.icon('cloud-storm', 15) + ' Gewitter ab ' + HF.fmtClock(wv.storm) + '</span>' : '');
       });
     }
   }

@@ -170,3 +170,36 @@ small { display: block; color: var(--muted); font-size: 14px; }
 .mu-vol b { display: block; height: 100%; width: 0; background: var(--accent); }
 .mu-hint { font-size: 11px; margin-top: 6px; }
 .mu-btn:focus { outline: none; }
+
+/* ---- Wetter ---- */
+.screen-weather .page { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.screen-weather h2 { font: 600 13px var(--num); letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.wx-place { display: flex; align-items: center; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+.wx-place .ic { margin-right: 4px; }
+.wx-ic { color: #ffd166; margin: 6px 0 2px; }
+.wx-temp { font: 700 66px/1 var(--num); }
+.wx-text { font-size: 17px; margin: 2px 0 4px; }
+.wx-age { font-size: 11px; margin-top: 8px; }
+.wx-storm { display: flex; align-items: center; background: #e0263a; color: #fff; font-weight: 700; font-size: 14px; padding: 6px 12px; border-radius: 16px; margin-top: 8px; }
+.wx-storm .ic { margin-right: 6px; }
+.wx-ok { display: flex; align-items: center; color: #3fd07a; font-size: 13px; margin-top: 10px; }
+.wx-ok .ic { margin-right: 5px; }
+.wx-warn { color: #ff6b75; font-weight: 700; }
+.wx-row { display: flex; align-items: center; width: 250px; padding: 5px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.wx-row:last-child { border-bottom: 0; }
+.wx-row span { width: 70px; text-align: left; color: #c9d0da; }
+.wx-row .ic { color: #ffd166; }
+.wx-row b { flex: 1; font: 700 21px var(--num); text-align: right; }
+.wx-row b small { display: inline; font-size: 15px; color: var(--muted); }
+.wx-row em { width: 50px; font-style: normal; color: #6fb7ff; font-size: 13px; text-align: right; }
+.wx-list .wx-row:nth-child(n+8) { display: none; }
+.wx-sub { display: flex; align-items: center; margin: -4px 0 8px; }
+.wx-sub .ic { margin-right: 4px; }
+.wx-grid { display: flex; flex-wrap: wrap; width: 250px; }
+.wx-grid div { width: 50%; padding: 6px 4px; }
+.wx-grid div:nth-child(odd) { border-right: 1px solid var(--line); }
+.wx-grid div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+.wx-grid small { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+.wx-grid b { font: 700 26px/1.1 var(--num); }
+.wx-grid b.sm { font-size: 19px; }
+.wx-grid b i { font-style: normal; font-size: 13px; color: var(--muted); margin-left: 2px; }
