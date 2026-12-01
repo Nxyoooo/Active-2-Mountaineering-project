@@ -28,8 +28,9 @@ for %%f in ("%OUT%\*.wgt") do set "WGT=%%f"
 if not defined WGT (echo Keine .wgt erzeugt - Profilname oder Passwort pruefen. & goto fail)
 
 echo [3/4] Auf die Uhr installieren ...
-"%SDB%" install "%WGT%"
-if errorlevel 1 (echo Installation fehlgeschlagen - Meldung oben bitte notieren. & goto fail)
+"%SDB%" install "%WGT%" > "%OUT%\install.log" 2>&1
+type "%OUT%\install.log"
+findstr /l /c:"val[fail]" /c:"error:" "%OUT%\install.log" >nul && (echo. & echo Installation fehlgeschlagen - siehe Meldung oben. & goto fail)
 
 echo [4/4] App starten ...
 "%SDB%" shell app_launcher -s MttrWtch01.Matterwatch
