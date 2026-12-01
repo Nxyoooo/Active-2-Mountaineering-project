@@ -1,0 +1,9 @@
+name = "hoehenflug-relay"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+# Vor dem ersten Deploy:  npx wrangler kv namespace create KV
+# und die ausgegebene id hier eintragen.
+[[kv_namespaces]]
+binding = "KV"
+id = "HIER_DIE_KV_ID_EINTRAGEN"

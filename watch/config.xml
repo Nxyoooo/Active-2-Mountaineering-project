@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://hoehenflug.app/watch" version="1.0.0" viewmodes="maximized">
+    <tizen:application id="HhnFlg0001.Hoehenflug" package="HhnFlg0001" required_version="4.0"/>
+    <name>Höhenflug</name>
+    <description>Wander- und Bergsteiger-Navigation mit Offline-Karte</description>
+    <icon src="icon.png"/>
+    <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+    <feature name="http://tizen.org/feature/screen.shape.circle"/>
+    <feature name="http://tizen.org/feature/location.gps"/>
+    <tizen:profile name="wearable"/>
+    <tizen:setting screen-orientation="portrait" context-menu="disable" background-support="enable"
+                   encryption="disable" install-location="auto" hwkey-event="enable"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/location"/>
+    <tizen:privilege name="http://tizen.org/privilege/healthinfo"/>
+    <tizen:privilege name="http://tizen.org/privilege/power"/>
+    <tizen:privilege name="http://tizen.org/privilege/haptic"/>
+    <tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>
+    <access origin="*" subdomains="true"/>
+    <tizen:content-security-policy>default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'</tizen:content-security-policy>
+</widget>

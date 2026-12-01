@@ -1,0 +1,1 @@
+{ "name": "hoehenflug-relay", "private": true, "type": "module", "scripts": { "start": "node server.mjs", "deploy": "wrangler deploy" } }

@@ -1,0 +1,255 @@
+// Handy-Seite „Uhr“: Touren (z. B. von Alpenverein aktiv) an die Galaxy Watch senden
+// und Aufzeichnungen der Uhr abholen – über das Höhenflug-Relay.
+import { routesDb, db, newId } from './db.js';
+import { parseFile } from './parsers.js';
+import { analyze, haversine } from './geo.js';
+import { fillElevations } from './elevation.js';
+import { SPORTS, sportOf } from './sports.js';
+import { fmtDist, fmtEle, fmtDate, esc } from './format.js';
+
+const TILE_URL = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
+const KB_PER_TILE = 28;
+
+export const watchConf = {
+  get relay() { return (localStorage.getItem('hf-relay') || '').replace(/\/+$/, ''); },
+  set relay(v) { localStorage.setItem('hf-relay', v.trim()); },
+  get code() { return localStorage.getItem('hf-watch-code') || ''; },
+  set code(v) { localStorage.setItem('hf-watch-code', v); },
+  get ok() { return /^https?:\/\//.test(this.relay) && /^[A-Z0-9]{8}$/.test(this.code); },
+};
+
+function relayFetch(path, opts) {
+  return fetch(`${watchConf.relay}/v1/${path}`, opts).then(async (r) => {
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+    return r.json();
+  });
+}
+
+// ---------- Kacheln im Korridor um die Route ----------
+function tileXY(lat, lon, z) {
+  const n = 2 ** z;
+  const s = Math.sin((lat * Math.PI) / 180);
+  return { x: ((lon + 180) / 360) * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n };
+}
+
+// Puffer in Metern je Zoomstufe: grob für die Übersicht, fein entlang des Wegs
+const BUFFER = { 12: 2500, 13: 1500, 14: 900, 15: 500, 16: 260 };
+
+export function corridorTiles(points) {
+  const set = new Set();
+  for (const [zs, buf] of Object.entries(BUFFER)) {
+    const z = Number(zs);
+    const tileM = (40075016 * Math.cos((points[0].lat * Math.PI) / 180)) / 2 ** z;
+    const r = buf / tileM;
+    const step = Math.max(10, tileM / 4);
+    let acc = Infinity, prev = null;
+    for (const p of points) {
+      if (prev) acc += haversine(prev.lat, prev.lon, p.lat, p.lon);
+      prev = p;
+      if (acc < step && p !== points[points.length - 1]) continue;
+      acc = 0;
+      const { x, y } = tileXY(p.lat, p.lon, z);
+      for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
+        for (let ty = Math.floor(y - r); ty <= Math.floor(y + r); ty++) set.add(`${z}/${tx}/${ty}`);
+      }
+    }
+  }
+  return [...set];
+}
+
+// ---------- Tour-Paket für die Uhr ----------
+export function buildPackage(route) {
+  // Route auf max. ~2500 Punkte ausdünnen (mind. 6 m Abstand)
+  const pts = route.points;
+  const minGap = Math.max(6, (route.stats.distance || 0) / 2500);
+  const out = [pts[0]];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+    if (acc >= minGap || i === pts.length - 1) { out.push(pts[i]); acc = 0; }
+  }
+  return {
+    v: 1,
+    id: route.id,
+    name: route.name,
+    sport: route.sport,
+    dist: Math.round(route.stats.distance),
+    gain: Math.round(route.stats.elevationGain),
+    loss: Math.round(route.stats.elevationLoss),
+    route: out.map((p) => [+p.lat.toFixed(6), +p.lon.toFixed(6), p.ele == null ? null : Math.round(p.ele)]),
+    waypoints: (route.waypoints || []).slice(0, 60).map((w) => ({ lat: +w.lat.toFixed(6), lon: +w.lon.toFixed(6), name: w.name.slice(0, 40) })),
+    tiles: { url: TILE_URL, list: corridorTiles(out.map((p) => ({ lat: p.lat, lon: p.lon }))) },
+    created: Date.now(),
+  };
+}
+
+export async function createRoute({ name, sport, points, waypoints = [], source = 'gpx' }) {
+  if (points.length < 2) throw new Error('Die Datei enthält keine Route.');
+  if (points.filter((p) => p.ele != null).length < points.length * 0.5) {
+    await fillElevations(points, { overwrite: false }).catch(() => {});
+  }
+  const stats = analyze(points, sportOf(sport).speed).summary;
+  const route = {
+    id: newId(), name: name || 'Tour', sport: sport || 'hike', source,
+    points: points.map((p) => ({ lat: p.lat, lon: p.lon, ele: p.ele ?? null })),
+    waypoints, stats, createdAt: Date.now(), sentAt: null,
+  };
+  route.tileCount = corridorTiles(route.points).length;
+  await routesDb.put(route);
+  return route;
+}
+
+export async function sendRoute(route) {
+  if (!watchConf.ok) throw new Error('Bitte zuerst Relay-Adresse und Kopplungscode eintragen.');
+  const pkg = buildPackage(route);
+  await relayFetch(`${watchConf.code}/tours/${route.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Name': encodeURIComponent(route.name) },
+    body: JSON.stringify(pkg),
+  });
+  route.sentAt = Date.now();
+  route.tileCount = pkg.tiles.list.length;
+  await routesDb.put(route);
+  return pkg;
+}
+
+// ---------- Ansicht ----------
+export async function renderWatch(view, { toast, createActivity, confirmDialog }) {
+  document.body.dataset.view = 'watch';
+  const routes = (await routesDb.all()).sort((a, b) => b.createdAt - a.createdAt);
+  view.innerHTML = `
+    <section class="watchpage">
+      <div class="panel">
+        <h3>⌚ Uhr koppeln</h3>
+        <p class="hint">Den Kopplungscode zeigt die Höhenflug-App auf der Uhr unter <b>Synchronisieren</b>.</p>
+        <label class="field">Relay-Adresse<input id="w-relay" placeholder="https://hoehenflug-relay.….workers.dev" value="${esc(watchConf.relay)}" inputmode="url" autocomplete="off"></label>
+        <label class="field">Kopplungscode der Uhr<input id="w-code" placeholder="z. B. K7PQ 2M9X" value="${esc(watchConf.code.replace(/(.{4})/, '$1 '))}" maxlength="9" autocomplete="off" autocapitalize="characters"></label>
+        <div class="row"><button class="btn primary" id="w-save">Speichern &amp; testen</button><span id="w-status" class="hint"></span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>🗺 Touren für die Uhr</h3><button class="btn sm primary" id="w-import">+ GPX importieren</button></div>
+        <details class="howto">
+          <summary>So kommt eine Tour von Alpenverein aktiv auf die Uhr</summary>
+          <ol>
+            <li>Auf <b>alpenvereinaktiv.com</b> (oder in der App) die Tour öffnen und angemeldet die <b>GPX-Datei herunterladen</b> (Download-Symbol bzw. Menü „…“ → GPX).</li>
+            <li>Hier auf <b>+ GPX importieren</b> tippen und die Datei wählen. Komoot, outdooractive, Bergfex usw. funktionieren genauso.</li>
+            <li><b>An Uhr senden</b> tippen.</li>
+            <li>Auf der Uhr: <b>Synchronisieren</b>. Die Uhr lädt Route und Kartenausschnitt und speichert beides offline. Danach funktioniert die Navigation ohne Handy und ohne Netz.</li>
+          </ol>
+        </details>
+        <input type="file" id="w-file" accept=".gpx,.tcx" multiple hidden>
+        <div class="routes" id="w-routes">
+          ${routes.length ? routes.map(routeRow).join('') : '<p class="muted">Noch keine Touren. Importiere eine GPX-Datei oder sende eine Aktivität über „⌚ An Uhr“ aus der Detailansicht.</p>'}
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>⬇ Aufzeichnungen der Uhr</h3><button class="btn sm" id="w-pull">Abrufen</button></div>
+        <p class="hint" id="w-pull-msg">Auf der Uhr gespeicherte Touren werden beim Synchronisieren hochgeladen und hier als Aktivitäten übernommen.</p>
+      </div>
+    </section>`;
+
+  const status = view.querySelector('#w-status');
+  view.querySelector('#w-save').onclick = async () => {
+    watchConf.relay = view.querySelector('#w-relay').value;
+    watchConf.code = view.querySelector('#w-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!watchConf.ok) { status.textContent = 'Bitte gültige Adresse (https://…) und 8-stelligen Code eingeben.'; return; }
+    status.textContent = 'Teste…';
+    try { await relayFetch('ping'); status.textContent = '✓ Verbunden'; refreshStatus(); }
+    catch (e) { status.textContent = `✗ Relay nicht erreichbar (${e.message})`; }
+  };
+
+  const fileInput = view.querySelector('#w-file');
+  view.querySelector('#w-import').onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    for (const f of fileInput.files) {
+      try {
+        const parsed = parseFile(f.name, await f.text());
+        const r = await createRoute({ ...parsed, name: parsed.name || f.name.replace(/\.(gpx|tcx)$/i, ''), sport: parsed.sport || 'hike' });
+        toast(`„${r.name}“ hinzugefügt`, 'ok');
+      } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); }
+    }
+    fileInput.value = '';
+    renderWatch(view, { toast, createActivity, confirmDialog });
+  };
+
+  view.querySelector('#w-routes').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const route = await routesDb.get(btn.closest('[data-id]').dataset.id);
+    if (btn.dataset.act === 'send') {
+      btn.disabled = true; btn.textContent = 'Sende…';
+      try { await sendRoute(route); toast('Gesendet – jetzt auf der Uhr synchronisieren', 'ok'); }
+      catch (err) { toast(err.message, 'error'); }
+      renderWatch(view, { toast, createActivity, confirmDialog });
+    }
+    if (btn.dataset.act === 'del' && await confirmDialog(`Tour „${route.name}“ löschen?`)) {
+      await routesDb.remove(route.id);
+      if (route.sentAt && watchConf.ok) fetch(`${watchConf.relay}/v1/${watchConf.code}/tours/${route.id}`, { method: 'DELETE' }).catch(() => {});
+      renderWatch(view, { toast, createActivity, confirmDialog });
+    }
+  });
+  view.querySelectorAll('select[data-act=sport]').forEach((s) => (s.onchange = async () => {
+    const route = await routesDb.get(s.closest('[data-id]').dataset.id);
+    route.sport = s.value; await routesDb.put(route);
+  }));
+
+  view.querySelector('#w-pull').onclick = async (e) => {
+    const msg = view.querySelector('#w-pull-msg');
+    if (!watchConf.ok) { msg.textContent = 'Bitte zuerst die Uhr koppeln.'; return; }
+    e.target.disabled = true; msg.textContent = 'Frage Relay ab…';
+    try {
+      const list = await relayFetch(`${watchConf.code}/recs`);
+      let imported = 0, last = null;
+      for (const item of list) {
+        const rec = await relayFetch(`${watchConf.code}/recs/${item.id}`);
+        const id = `watch-${rec.id}`;
+        if (!(await db.get(id))) {
+          const points = (rec.points || []).map((p) => ({ lat: p[0], lon: p[1], ele: p[2], time: p[3], hr: p[4] }));
+          if (points.length >= 2) {
+            last = await createActivity({ id, name: rec.name, sport: rec.sport || 'hike', points, source: 'watch' });
+            imported++;
+          }
+        }
+        await fetch(`${watchConf.relay}/v1/${watchConf.code}/recs/${item.id}`, { method: 'DELETE' });
+      }
+      msg.innerHTML = imported
+        ? `✓ ${imported} Aktivität(en) übernommen. <a href="#/activity/${encodeURIComponent(last.id)}">Ansehen in 3D →</a>`
+        : 'Keine neuen Aufzeichnungen. Auf der Uhr zuerst „Synchronisieren“ tippen.';
+    } catch (err) { msg.textContent = `Fehler: ${err.message}`; }
+    e.target.disabled = false;
+  };
+
+  // Status „wartet auf Uhr“ / „auf der Uhr“
+  async function refreshStatus() {
+    if (!watchConf.ok) return;
+    try {
+      const waiting = new Set((await relayFetch(`${watchConf.code}/tours`)).map((t) => t.id));
+      view.querySelectorAll('[data-id]').forEach((row) => {
+        const el = row.querySelector('.r-status');
+        if (!el || !row.dataset.sent) return;
+        el.textContent = waiting.has(row.dataset.id) ? '⏳ wartet auf Uhr' : '✓ auf der Uhr';
+        el.className = `r-status ${waiting.has(row.dataset.id) ? 'wait' : 'done'}`;
+      });
+    } catch { /* offline */ }
+  }
+  refreshStatus();
+}
+
+function routeRow(r) {
+  const s = sportOf(r.sport);
+  const mb = Math.max(1, Math.round((r.tileCount * KB_PER_TILE) / 1024));
+  return `
+    <div class="route-row" data-id="${esc(r.id)}" ${r.sentAt ? 'data-sent="1"' : ''}>
+      <span class="sport-badge sm" style="--c:${s.color}">${s.icon}</span>
+      <div class="r-main">
+        <b>${esc(r.name)}</b>
+        <small>${fmtDist(r.stats.distance, 1)} · ${fmtEle(r.stats.elevationGain)} ↑ · Karte ≈ ${mb} MB${r.waypoints?.length ? ` · ${r.waypoints.length} Wegpunkte` : ''}</small>
+        <small class="r-status">${r.sentAt ? `gesendet ${fmtDate(r.sentAt)}` : 'noch nicht gesendet'}</small>
+      </div>
+      <select data-act="sport" title="Sportart">${Object.entries(SPORTS).map(([k, v]) => `<option value="${k}" ${k === r.sport ? 'selected' : ''}>${v.icon}</option>`).join('')}</select>
+      <button class="btn sm primary" data-act="send">${r.sentAt ? 'Erneut senden' : 'An Uhr senden'}</button>
+      <button class="btn sm ghost danger" data-act="del" aria-label="Löschen">🗑</button>
+    </div>`;
+}

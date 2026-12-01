@@ -1,0 +1,10 @@
+{
+  "name": "Höhenflug – Aktivitäten in 3D",
+  "short_name": "Höhenflug",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d1320",
+  "theme_color": "#0d1320",
+  "lang": "de",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

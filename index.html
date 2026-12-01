@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Höhenflug</title>
+  <meta name="description" content="Aktivitäten-Tracker mit 3D-Wiedergabe auf Satellitenkarten – für Laufen, Radfahren, Wandern und Bergsteigen.">
+  <meta name="theme-color" content="#0d1320">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="vendor/maplibre/maplibre-gl.js"></script>
+</head>
+<body data-view="feed">
+  <header class="topbar">
+    <a href="#/" class="brand">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M2 27 L11 12 L16 19 L21 9 L30 27Z" fill="var(--accent)"/><path d="M21 9 L24.5 16 L21 14.5 L18.5 16Z" fill="#fff"/></svg>
+      <span>Höhenflug</span>
+    </a>
+    <nav class="nav">
+      <a href="#/">Aktivitäten</a>
+      <a href="#/record">● Aufzeichnen</a>
+      <a href="#/uhr">⌚ Uhr</a>
+      <button class="btn sm primary" id="btn-import">Import</button>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <input type="file" id="file-input" accept=".gpx,.tcx,application/gpx+xml" multiple hidden>
+  <div class="drop-overlay"><div>GPX/TCX hier ablegen</div></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
