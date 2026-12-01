@@ -14,7 +14,7 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
 
   view.innerHTML = `
     <section class="page narrow">
-      <div class="page-head"><div><div class="eyebrow">Höhenflug</div><h1>Einstellungen</h1></div></div>
+      <div class="page-head"><div><div class="eyebrow">Matterwatch</div><h1>Einstellungen</h1></div></div>
       <div class="stack">
         <div class="panel">
           <div class="panel-head"><h3>Darstellung</h3>${icon('palette', 18, 'muted')}</div>
@@ -91,7 +91,7 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
         <div class="panel">
           <div class="panel-head"><h3>Über</h3>${logoMark(28)}</div>
           <div class="credits">
-            Höhenflug zeichnet Touren auf und spielt sie auf einer 3D-Karte ab. Alle Daten bleiben lokal in deinem Browser.<br>
+            Matterwatch zeichnet Touren auf und spielt sie auf einer 3D-Karte ab. Alle Daten bleiben lokal in deinem Browser.<br>
             Karte: <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre GL JS</a> ·
             Satellitenbilder: Esri World Imagery ·
             Gelände: Mapzen/AWS Terrain Tiles ·
@@ -125,14 +125,14 @@ export async function renderSettings(view, { toast, confirmDialog, download, loa
     const activities = (await db.all()).map((m) => ({ ...m, points: m.points || tracks.get(m.id) || [] }));
     const data = { app: 'hoehenflug', version: 2, exportedAt: new Date().toISOString(), activities, routes: await routesDb.all(), sleep: await sleepDb.all(), prefs, theme: getTheme() };
     const d = new Date();
-    download(`hoehenflug-sicherung-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, JSON.stringify(data), 'application/json');
+    download(`matterwatch-sicherung-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, JSON.stringify(data), 'application/json');
   };
   $('#import').onclick = () => $('#import-file').click();
   $('#import-file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
       const data = JSON.parse(await f.text());
-      if (data.app !== 'hoehenflug') throw new Error('Keine Höhenflug-Sicherung.');
+      if (data.app !== 'hoehenflug') throw new Error('Keine Matterwatch-Sicherung.');
       let n = 0;
       for (const a of data.activities || []) if (a.id && a.points?.length && !(await db.get(a.id))) { await db.put(a); n++; }
       for (const r of data.routes || []) if (r.id && !(await routesDb.get(r.id))) await routesDb.put(r);

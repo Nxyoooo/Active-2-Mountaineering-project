@@ -98,7 +98,7 @@ export function toGPX(activity) {
     return s + '</trkpt>';
   }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Höhenflug" xmlns="http://www.topografix.com/GPX/1/1"
+<gpx version="1.1" creator="Matterwatch" xmlns="http://www.topografix.com/GPX/1/1"
   xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
   <metadata><name>${xmlEsc(activity.name)}</name>${activity.startTime ? `<time>${new Date(activity.startTime).toISOString()}</time>` : ''}</metadata>
   <trk>

@@ -1,4 +1,4 @@
-/* Höhenflug Watch – Wander- & Bergsteiger-App für die Galaxy Watch Active2 (Tizen) */
+/* Matterwatch Watch – Wander- & Bergsteiger-App für die Galaxy Watch Active2 (Tizen) */
 (function () {
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var app = $('#app');
@@ -95,7 +95,7 @@
           { label: 'Aufzeichnungen', ic: 'list-details', sub: recs.length + ' gespeichert', action: function () { go('recs'); } },
           { label: 'Einstellungen', ic: 'settings', action: function () { go('settings'); } }
         );
-        list('Höhenflug', items, '<div class="home-head"><img src="img/splash.jpg" alt=""><div class="hh-brand">' + HF.logoMark(34) + '<span>Höhenflug</span></div></div>');
+        list('Matterwatch', items, '<div class="home-head"><img src="img/splash.jpg" alt=""><div class="hh-brand">' + HF.logoMark(46) + '<span>Matterwatch</span></div></div>');
       });
     },
 
@@ -103,7 +103,7 @@
       HF.store.all('tours').then(function (tours) {
         tours.sort(function (a, b) { return (b.receivedAt || 0) - (a.receivedAt || 0); });
         if (!tours.length) {
-          list('Touren', [{ label: 'Noch keine Touren', sub: 'Auf dem Handy in Höhenflug unter „Uhr“ eine Tour senden, dann hier synchronisieren.', cls: 'info' },
+          list('Touren', [{ label: 'Noch keine Touren', sub: 'Auf dem Handy in Matterwatch unter „Uhr“ eine Tour senden, dann hier synchronisieren.', cls: 'info' },
             { label: 'Synchronisieren', ic: 'refresh', action: function () { go('sync'); } }]);
           return;
         }
@@ -880,7 +880,7 @@
 
   // Startbildschirm: Matterhorn, 1,4 s oder bis Tippen
   var splash = document.getElementById('splash');
-  document.getElementById('sp-brand').innerHTML = HF.logoMark(54) + '<div>Höhenflug</div>';
+  document.getElementById('sp-brand').innerHTML = HF.logoMark(84) + '<div>Matterwatch</div>';
   function hideSplash() { if (splash) { splash.className = 'hide'; setTimeout(function () { if (splash && splash.parentNode) splash.parentNode.removeChild(splash); splash = null; }, 450); } }
   splash.addEventListener('click', hideSplash);
   setTimeout(hideSplash, 1400);

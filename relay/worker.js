@@ -1,4 +1,4 @@
-// Höhenflug-Relay: tauscht Touren (Handy → Uhr) sowie Aufzeichnungen und Schlafberichte (Uhr → Handy) aus.
+// Matterwatch-Relay: tauscht Touren (Handy → Uhr) sowie Aufzeichnungen und Schlafberichte (Uhr → Handy) aus.
 // Läuft als Cloudflare Worker mit einem KV-Namespace namens "KV" (kostenloser Plan reicht).
 //
 // Jede Uhr hat einen zufälligen 8-stelligen Kopplungscode ("Slot"). Wer den Code kennt,
@@ -29,7 +29,7 @@ export default {
     const url = new URL(request.url);
     const parts = url.pathname.replace(/^\/+|\/+$/g, '').split('/');
     if (parts[0] !== 'v1') return fail('Nicht gefunden', 404);
-    if (parts[1] === 'ping') return json({ ok: true, service: 'hoehenflug-relay' });
+    if (parts[1] === 'ping') return json({ ok: true, service: 'matterwatch-relay' });
 
     const [, slot, kind, id] = parts;
     if (!/^[A-Z0-9]{8}$/.test(slot || '')) return fail('Ungültiger Kopplungscode', 400);

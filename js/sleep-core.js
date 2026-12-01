@@ -1,4 +1,4 @@
-/* Höhenflug – Schlafanalyse
+/* Matterwatch – Schlafanalyse
  * Gemeinsamer Kern für Uhr (Tizen) und Web-App. Bewusst ES5 ohne Module, damit dieselbe Datei
  * auf der Uhr (watch/js/sleep-core.js ist eine identische Kopie) und im Browser läuft.
  *

@@ -174,7 +174,7 @@ export async function renderSleep(view, { toast, confirmDialog, date }) {
         <div class="panel sleep-empty">
           <div class="se-icon">${icon('moon-stars', 34)}</div>
           <h2>Noch keine Schlafdaten</h2>
-          <p>Trage deine Galaxy Watch nachts. Die Höhenflug-App auf der Uhr zeichnet Puls und Schlafstatus stromsparend im Hintergrund auf und erstellt morgens deinen Schlafbericht mit Schlafwert, Phasen und Erholung. Beim Synchronisieren landet er hier.</p>
+          <p>Trage deine Galaxy Watch nachts. Die Matterwatch-App auf der Uhr zeichnet Puls und Schlafstatus stromsparend im Hintergrund auf und erstellt morgens deinen Schlafbericht mit Schlafwert, Phasen und Erholung. Beim Synchronisieren landet er hier.</p>
           <div class="row" style="justify-content:center">
             ${watchConf.ok ? `<button class="btn primary" id="pull">${icon('cloud-download', 18)}Von der Uhr abrufen</button>` : `<a class="btn primary" href="#/uhr">${icon('device-watch', 18)}Uhr koppeln</a>`}
             <button class="btn" id="demo">${icon('zzz', 18)}Beispielwoche laden</button>

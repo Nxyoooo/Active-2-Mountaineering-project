@@ -1,5 +1,5 @@
 // Service Worker: App-Dateien offline verfügbar machen (Kartenkacheln werden nicht gecacht)
-const CACHE = 'hoehenflug-v4';
+const CACHE = 'matterwatch-v5';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'img/icon.svg', 'img/icon-192.png', 'img/matterhorn-960.jpg', 'img/matterhorn-1610.jpg',

@@ -1,5 +1,5 @@
 // Handy-Seite „Uhr“: Touren (z. B. von Alpenverein aktiv) an die Galaxy Watch senden
-// und Aufzeichnungen der Uhr abholen – über das Höhenflug-Relay.
+// und Aufzeichnungen der Uhr abholen – über das Matterwatch-Relay.
 import { routesDb, db, sleepDb, newId } from './db.js';
 import { parseFile } from './parsers.js';
 import { analyze, haversine } from './geo.js';
@@ -140,9 +140,9 @@ export async function renderWatch(view, { toast, createActivity, confirmDialog }
         <div class="panel">
           <div class="panel-head"><h3>Kopplung</h3>${icon('link', 18, 'muted')}</div>
           <div class="panel-pad" style="padding-top:4px">
-            <label class="field">Relay-Adresse<input id="w-relay" placeholder="https://hoehenflug-relay.….workers.dev" value="${esc(watchConf.relay)}" inputmode="url" autocomplete="off"></label>
+            <label class="field">Relay-Adresse<input id="w-relay" placeholder="https://matterwatch-relay.….workers.dev" value="${esc(watchConf.relay)}" inputmode="url" autocomplete="off"></label>
             <label class="field">Kopplungscode der Uhr<input id="w-code" placeholder="z. B. K7PQ 2M9X" value="${esc(watchConf.code.replace(/(.{4})/, '$1 '))}" maxlength="9" autocomplete="off" autocapitalize="characters"></label>
-            <p class="hint" style="margin:-4px 0 14px">Den Code zeigt die Höhenflug-App auf der Uhr unter <b>Synchronisieren</b>.</p>
+            <p class="hint" style="margin:-4px 0 14px">Den Code zeigt die Matterwatch-App auf der Uhr unter <b>Synchronisieren</b>.</p>
             <div class="row"><button class="btn primary" id="w-save">${icon('check', 18)}Speichern und testen</button><span id="w-status" class="hint"></span></div>
           </div>
         </div>

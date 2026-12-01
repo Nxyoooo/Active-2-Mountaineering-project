@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://hoehenflug.app/watch" version="1.0.0" viewmodes="maximized">
-    <tizen:application id="HhnFlg0001.Hoehenflug" package="HhnFlg0001" required_version="4.0"/>
-    <name>Höhenflug</name>
+        id="http://matterwatch.app/watch" version="1.0.0" viewmodes="maximized">
+    <tizen:application id="MttrWtch01.Matterwatch" package="MttrWtch01" required_version="4.0"/>
+    <name>Matterwatch</name>
     <description>Wander- und Bergsteiger-Navigation mit Offline-Karte</description>
     <icon src="icon.png"/>
     <content src="index.html"/>

@@ -1,6 +1,6 @@
 {
-  "name": "Höhenflug – Touren in 3D",
-  "short_name": "Höhenflug",
+  "name": "Matterwatch – Touren in 3D",
+  "short_name": "Matterwatch",
   "description": "Aktivitäten aufzeichnen und auf einer 3D-Satellitenkarte abspielen.",
   "start_url": "./",
   "scope": "./",

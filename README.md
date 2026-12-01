@@ -1,4 +1,4 @@
-# Höhenflug – Aktivitäten in 3D
+# Matterwatch – Aktivitäten in 3D
 
 Ein Aktivitäten-Tracker im Stil von Sport-Apps wie Strava, der jede Tour auf einer **3D-Satellitenkarte mit echtem Gelände abspielt**.
 Gedacht für Laufen, Trailrunning, Radfahren, Mountainbiken, Wandern, Bergsteigen, Skitouren usw.
@@ -10,7 +10,7 @@ Die App läuft komplett im Browser. Es gibt kein Backend und kein Konto, und all
 ES-Module brauchen einen kleinen Webserver (ein Doppelklick auf `index.html` reicht nicht):
 
 ```bash
-cd hoehenflug
+cd Active-2-Mountaineering-project
 python3 -m http.server 8080
 # oder: npx serve .
 ```

@@ -1,11 +1,11 @@
-# Höhenflug Watch: Wander- & Bergsteiger-App für die Galaxy Watch Active2
+# Matterwatch Watch: Wander- & Bergsteiger-App für die Galaxy Watch Active2
 
 Diese Tizen-App macht die Galaxy Watch Active2 (auch Watch/Active, Gear S3/Sport mit Tizen 4+) zur Navigationsuhr für Touren.
 Sie ersetzt **nicht die Firmware**. Das ist bei Samsung-Uhren wegen des signierten Bootloaders nicht möglich und auch nicht nötig.
 
 ## Funktionen
 
-- **Touren vom Handy:** In der Höhenflug-Web-App (Seite „Uhr“) eine GPX-Datei importieren, z. B. von Alpenverein aktiv, Komoot oder outdooractive. Dann „An Uhr senden“ tippen und auf der Uhr „Synchronisieren“.
+- **Touren vom Handy:** In der Matterwatch-Web-App (Seite „Uhr“) eine GPX-Datei importieren, z. B. von Alpenverein aktiv, Komoot oder outdooractive. Dann „An Uhr senden“ tippen und auf der Uhr „Synchronisieren“.
 - **Offline-Karte:** Beim Synchronisieren lädt die Uhr den Kartenausschnitt entlang der Route (OpenTopoMap, Zoom 12–16, mit Höhenlinien und Wegen) und speichert ihn. Unterwegs braucht sie kein Handy und kein Netz.
 - **Navigation:** Route in Magenta, eigene Spur in Blau, Richtungspfeil, Start/Ziel und Wegpunkte (Hütten, Gipfel).
   - Restdistanz bis zum Ziel, Restaufstieg und Restabstieg, geschätzte Ankunft (Alpenvereins-Formel), nächster Wegpunkt
@@ -81,16 +81,16 @@ Alternativ geht es per Kommandozeile mit dem Tizen-CLI. Den Profilnamen legst du
 tizen build-web -- .
 tizen package -t wgt -s MEIN_PROFIL -- .buildResult
 sdb connect <IP-der-Uhr>:26101
-tizen install -n Hoehenflug.wgt -- .buildResult
+tizen install -n Matterwatch.wgt -- .buildResult
 ```
 
 Samsung pflegt die Tizen-Uhren nur noch eingeschränkt. Die Werkzeuge funktionieren, das Zertifikat (Schritt 5) ist aber manchmal zäh. Hilft es nicht, Tizen Studio neu starten und das Samsung-Konto neu anmelden.
 
 ## Bedienung
 
-1. **Handy:** Höhenflug öffnen → **⌚ Uhr**. Relay-Adresse und Kopplungscode der Uhr eintragen (einmalig).
+1. **Handy:** Matterwatch öffnen → **⌚ Uhr**. Relay-Adresse und Kopplungscode der Uhr eintragen (einmalig).
 2. **Handy:** GPX importieren (z. B. von Alpenverein aktiv) → **An Uhr senden**.
-3. **Uhr:** Höhenflug → **Synchronisieren** → *Jetzt synchronisieren*. Die Uhr muss Internet haben, über das gekoppelte Handy oder WLAN. Der Download der Karte dauert je nach Tour 1–3 Minuten.
+3. **Uhr:** Matterwatch → **Synchronisieren** → *Jetzt synchronisieren*. Die Uhr muss Internet haben, über das gekoppelte Handy oder WLAN. Der Download der Karte dauert je nach Tour 1–3 Minuten.
 4. **Uhr:** Touren → Tour wählen → **Navigation starten**.
 5. Am Ende: Steuerung → Beenden → Speichern. Die Tour wird beim nächsten Synchronisieren hochgeladen.
 6. **Handy:** Uhr-Seite → **Abrufen** → die Tour erscheint als Aktivität und lässt sich in 3D abspielen.
@@ -100,7 +100,7 @@ Samsung pflegt die Tizen-Uhren nur noch eingeschränkt. Die Werkzeuge funktionie
 Die App läuft auch im Browser (ohne Puls und Barometer):
 
 ```bash
-cd hoehenflug && python3 -m http.server 8080
+cd Active-2-Mountaineering-project && python3 -m http.server 8080
 node relay/server.mjs           # lokales Relay auf :8787
 # Browser: http://localhost:8080/watch/?relay=http://localhost:8787  (Fenster 360×360)
 ```

@@ -1,4 +1,4 @@
-# Höhenflug-Relay
+# Matterwatch-Relay
 
 Ein kleiner Briefkasten zwischen Handy und Uhr. Er ist nötig, weil eine Web-App auf dem Handy nicht direkt mit einer Tizen-Uhr sprechen kann.
 
@@ -19,7 +19,7 @@ npx wrangler kv namespace create KV      # ausgegebene id in wrangler.toml eintr
 npx wrangler deploy
 ```
 
-Danach bekommst du eine Adresse wie `https://hoehenflug-relay.DEIN-NAME.workers.dev`. Trage sie an zwei Stellen ein:
+Danach bekommst du eine Adresse wie `https://matterwatch-relay.DEIN-NAME.workers.dev`. Trage sie an zwei Stellen ein:
 - in `watch/js/config.js` (`relayUrl`), bevor du die Uhr-App installierst
 - in der Handy-App unter **⌚ Uhr → Relay-Adresse**
 

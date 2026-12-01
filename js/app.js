@@ -1,4 +1,4 @@
-// Höhenflug – App-Steuerung: Shell, Routing, Ansichten, Import
+// Matterwatch – App-Steuerung: Shell, Routing, Ansichten, Import
 import './sleep-core.js';
 import { db, sleepDb, newId } from './db.js';
 import { parseFile, toGPX } from './parsers.js';
@@ -167,7 +167,7 @@ function setNav(h, title) {
   const key = h.startsWith('#/activity') ? '#/' : h.startsWith('#/schlaf') ? '#/schlaf' : h;
   document.querySelectorAll('.navlink, .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === key));
   $('#page-title').textContent = title;
-  document.title = title === 'Übersicht' ? 'Höhenflug' : `${title} · Höhenflug`;
+  document.title = title === 'Übersicht' ? 'Matterwatch' : `${title} · Matterwatch`;
   const recording = recorder.state.status !== 'idle';
   document.querySelectorAll('[href="#/record"]').forEach((a) => {
     a.querySelector('.dot')?.remove();
