@@ -1,105 +1,52 @@
-// Matterwatch – App-Steuerung: Shell, Routing, Ansichten, Import
-import './sleep-core.js';
-import { db, sleepDb, newId } from './db.js';
-import { parseFile, toGPX } from './parsers.js';
-import { analyze } from './geo.js';
-import { SPORTS, sportOf, sportBadge, guessSportFromStats } from './sports.js';
+// Matterwatch – App-Steuerung: Shell, Routing, Übersicht, Detailansicht, Import, Eintragen, Aufzeichnen
+import { db, gearDb, newId } from './db.js';
+import { parseAny, toGPX, IMPORT_EXT } from './parsers.js';
+import { analyze, BEST_VERT } from './geo.js';
+import { SPORTS, sportOf, sportBadge, sportOptions, guessSportFromStats } from './sports.js';
 import { fillElevations } from './elevation.js';
-import { buildDemos } from './demo.js';
+import { buildDemos, demoExtras } from './demo.js';
 import { createMap, setBasemap, setExaggeration, Player, BASEMAPS, COLOR_MODES, preloadMapLib } from './map3d.js';
 import { ElevationProfile, drawWeekly, routeSVG } from './charts.js';
 import { Recorder } from './recorder.js';
-import { renderWatch, createRoute, sendRoute, watchConf } from './watch.js';
 import { renderSettings } from './settings.js';
-import { renderSleep, sleepRing, lastNight, loadDemoWeek } from './sleep.js';
+import { renderStats } from './stats.js';
+import { renderGear, defaultGearFor, gearOptions, gearBadge, gearUsage } from './gear.js';
+import { ZONES, zoneTimes, zoneBounds, loadOf, kcalOf, loadRating, LOAD_LABEL, fitnessSeries, formLabel } from './training.js';
 import { icon } from './icons.js';
 import { logoMark, logoFull } from './brand.js';
 import { applyTheme } from './theme.js';
 import { prefs, savePrefs } from './prefs.js';
-import { fmtDist, fmtDuration, fmtDurationShort, fmtPace, fmtSpeed, fmtEle, fmtDate, fmtDateTime, esc } from './format.js';
+import { $, mv, metric, toast, modal, confirmDialog, download, fileName, rpeField, bindRpe, RPE_LABELS } from './ui.js';
+import { fmtDist, fmtDuration, fmtDurationShort, fmtSportSpeed, fmtSpeed, fmtEle, fmtDate, fmtDateTime, fmtNum, esc } from './format.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 let cleanup = null;
 let feedFilter = 'all';
+let feedQuery = '';
 let feedLimit = 30;
 let navToken = 0; // erhöht sich bei jedem Seitenwechsel – verhindert, dass alte Ansichten nachträglich Karten erzeugen
 applyTheme();
 
-// ---------------- Hilfen ----------------
-// „12,34 km“ → Zahl groß, Einheit klein
-export function mv(str) {
-  const m = String(str).match(/^(.*?\d)\s?([^\d\s:,.–-][^\d]*)$/);
-  return m ? `${esc(m[1])}<small>${esc(m[2].trim())}</small>` : esc(str);
-}
-export function metric(label, value, cls = '', attrs = '') {
-  return `<div class="metric ${cls}"><span class="label">${label}</span><span class="value" ${attrs}>${mv(value)}</span></div>`;
-}
-
-export function toast(msg, kind = '') {
-  const el = document.createElement('div');
-  el.className = `toast ${kind}`;
-  el.innerHTML = `${kind === 'ok' ? icon('check', 18) : kind === 'error' ? icon('alert-triangle', 18) : icon('info-circle', 18)}<span></span>`;
-  el.querySelector('span').textContent = msg;
-  $('#toasts').append(el);
-  setTimeout(() => el.classList.add('out'), 3200);
-  setTimeout(() => el.remove(), 3600);
-}
-
-export function modal(html, onMount) {
-  const root = $('#modal-root');
-  root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
-  const close = () => { root.innerHTML = ''; };
-  root.firstElementChild.addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) close(); });
-  onMount?.(root.querySelector('.modal'), close);
-  root.querySelector('input,select,textarea,button')?.focus();
-  return close;
-}
-
-export function confirmDialog(text, okLabel = 'Löschen') {
-  return new Promise((resolve) => {
-    modal(`<p class="modal-text">${esc(text)}</p><div class="modal-actions"><button class="btn ghost" data-a="no">Abbrechen</button><button class="btn danger solid" data-a="yes">${esc(okLabel)}</button></div>`,
-      (m, close) => m.addEventListener('click', (e) => {
-        const a = e.target.closest('[data-a]')?.dataset.a;
-        if (a) { close(); resolve(a === 'yes'); }
-      }));
-  });
-}
-
-function sportOptions(selected) {
-  return Object.entries(SPORTS).map(([k, s]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${s.label}</option>`).join('');
-}
-
-export function download(name, text, type = 'application/gpx+xml') {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-const fileName = (s) => s.replace(/[^\p{L}\p{N}\-_ ]/gu, '').trim().replace(/\s+/g, '_') || 'aktivitaet';
-const paceOrSpeed = (s, v) => (s.pace ? fmtPace(v) : fmtSpeed(v));
+const speedOf = (s, v) => fmtSportSpeed(s, v);
+const hasDistance = (a) => (a.stats?.distance || 0) > 50;
 
 // ---------------- Aktivitäten anlegen ----------------
-async function createActivity({ id = null, name, sport, description = '', points, source = 'import' }) {
+async function createActivity({ id = null, name, sport, description = '', points, source = 'import', rpe = null, gearId }) {
   if (points.length < 2) throw new Error('Zu wenige GPS-Punkte.');
   if (points.filter((p) => p.ele != null).length < points.length * 0.5) {
     await fillElevations(points, { overwrite: false }).catch(() => {});
   }
-  let an = analyze(points, sportOf(sport).speed);
+  let an = analyze(points, sportOf(sport).speed || 2);
   if (!sport) {
     const s = an.summary;
     sport = guessSportFromStats(s.avgSpeed, s.distance > 0 ? s.elevationGain / (s.distance / 1000) : 0);
     an = analyze(points, sportOf(sport).speed);
   }
   const startTime = points.find((p) => p.time)?.time || Date.now();
-  if (!name) {
-    const h = new Date(startTime).getHours();
-    const tod = h < 11 ? 'Morgen' : h < 14 ? 'Mittag' : h < 18 ? 'Nachmittag' : 'Abend';
-    name = `${sportOf(sport).label} am ${tod}`;
-  }
+  if (!name) name = autoName(sport, startTime);
   const act = {
-    id: id || newId(), name, sport, description, source,
+    id: id || newId(), name, sport, description, source, rpe,
+    gearId: gearId === undefined ? await defaultGearFor(sport) : gearId,
     startTime, createdAt: Date.now(),
     points: points.map((p) => ({ lat: p.lat, lon: p.lon, ele: p.ele ?? null, time: an.hasTime ? p.time : null, hr: p.hr || null, cad: p.cad || null, power: p.power || null })),
     stats: an.summary,
@@ -108,14 +55,41 @@ async function createActivity({ id = null, name, sport, description = '', points
   return act;
 }
 
+function autoName(sport, t) {
+  const h = new Date(t).getHours();
+  const tod = h < 11 ? 'Morgen' : h < 14 ? 'Mittag' : h < 18 ? 'Nachmittag' : 'Abend';
+  return `${sportOf(sport).label} am ${tod}`;
+}
+
+/** Aktivität ohne GPS (Halle, Kraft, Yoga …) oder nachgetragen */
+async function createManual({ id = null, name, sport, startTime, duration, distance = 0, gain = 0, avgHr = null, maxHr = null, hrHist = null, rpe = null, description = '', gearId, source = 'manual' }) {
+  if (!(duration > 0)) throw new Error('Bitte eine Dauer angeben.');
+  const act = {
+    id: id || newId(), manual: true, name: name || autoName(sport, startTime), sport, description, source, rpe,
+    gearId: gearId === undefined ? await defaultGearFor(sport) : gearId,
+    startTime, createdAt: Date.now(),
+    stats: {
+      distance, duration, movingTime: duration, elevationGain: gain, elevationLoss: 0, maxEle: null, minEle: null,
+      avgSpeed: distance > 0 ? distance / duration : 0, maxSpeed: null, avgHr, maxHr, hrHist,
+      vam: null, climbTime: 0, descTime: 0, best: {}, pointCount: 0,
+    },
+  };
+  await db.put(act);
+  return act;
+}
+
 async function importFiles(files) {
-  const list = [...files].filter((f) => /\.(gpx|tcx)$/i.test(f.name));
-  if (!list.length) { toast('Bitte GPX- oder TCX-Dateien auswählen.', 'error'); return; }
+  const list = [...files].filter((f) => IMPORT_EXT.test(f.name));
+  if (!list.length) { toast('Bitte GPX-, TCX- oder FIT-Dateien auswählen.', 'error'); return; }
   let last = null, ok = 0;
   for (const f of list) {
     try {
-      const parsed = parseFile(f.name, await f.text());
-      last = await createActivity({ ...parsed, name: parsed.name || null });
+      const parsed = await parseAny(f);
+      if (parsed.points.length >= 2) {
+        last = await createActivity({ ...parsed, name: parsed.name || null });
+      } else if (parsed.session || parsed.allPoints?.length) {
+        last = await createManual(fitToManual(parsed));
+      } else throw new Error('Keine Trackpunkte gefunden.');
       ok++;
     } catch (e) {
       console.error(e);
@@ -129,14 +103,37 @@ async function importFiles(files) {
   }
 }
 
+// FIT-Datei ohne GPS (z. B. Krafttraining, Laufband, Indoor-Rad): Summen aus der Session, Puls aus den Records
+function fitToManual(p) {
+  const s = p.session || {};
+  const recs = (p.allPoints || []).filter((r) => r.time);
+  const start = s.start || recs[0]?.time || Date.now();
+  const duration = s.timer || s.elapsed || (recs.length > 1 ? (recs.at(-1).time - recs[0].time) / 1000 : 0);
+  let hrHist = null;
+  for (let i = 1; i < recs.length; i++) {
+    const h = recs[i].hr; if (!(h > 30)) continue;
+    const dt = Math.min(30, (recs[i].time - recs[i - 1].time) / 1000); if (dt <= 0) continue;
+    hrHist ||= {}; const bin = Math.floor(h / 5) * 5; hrHist[bin] = Math.round((hrHist[bin] || 0) + dt);
+  }
+  const hrs = recs.map((r) => r.hr).filter((h) => h > 30);
+  return {
+    name: p.name, sport: p.sport || 'other', startTime: start, duration,
+    distance: s.distance || recs.at(-1)?.dist || 0, gain: s.ascent || 0,
+    avgHr: s.avgHr || (hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null),
+    maxHr: s.maxHr || (hrs.length ? Math.max(...hrs) : null), hrHist, source: 'import',
+  };
+}
+
 export async function loadDemos(btn) {
   const label = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.textContent = 'Lade Gelände …'; }
   try {
+    const { gear, manual } = demoExtras();
+    for (const g of gear) if (!(await gearDb.get(g.id))) await gearDb.put(g);
     const demos = await buildDemos();
     for (const d of demos) await createActivity({ ...d, source: 'demo' });
-    await loadDemoWeek().catch(() => 0);
-    toast('3 Demo-Touren und eine Beispiel-Schlafwoche geladen', 'ok');
+    for (const m of manual) await createManual({ ...m, source: 'demo' });
+    toast(`${demos.length + manual.length} Demo-Aktivitäten geladen`, 'ok');
     location.hash = '#/';
     route();
   } catch (e) {
@@ -149,8 +146,8 @@ export async function loadDemos(btn) {
 const NAV = [
   { href: '#/', ic: 'layout-dashboard', label: 'Übersicht' },
   { href: '#/record', ic: 'player-record', label: 'Aufzeichnen' },
-  { href: '#/schlaf', ic: 'zzz', label: 'Schlaf' },
-  { href: '#/uhr', ic: 'device-watch', label: 'Uhr' },
+  { href: '#/stats', ic: 'chart-bar', label: 'Statistik' },
+  { href: '#/gear', ic: 'backpack', label: 'Ausrüstung' },
   { href: '#/settings', ic: 'settings', label: 'Einstellungen' },
 ];
 
@@ -158,13 +155,15 @@ function buildShell() {
   $('#brand-side').innerHTML = logoFull(30);
   $('#brand-top').innerHTML = logoMark(28);
   $('#sidenav').innerHTML = NAV.map((n) => `<a class="navlink" href="${n.href}">${icon(n.ic, 20)}<span>${n.label}</span></a>`).join('');
-  $('#tabbar').innerHTML = NAV.map((n) => `<a class="tab" href="${n.href}">${icon(n.ic, 22)}<span>${n.label}</span></a>`).join('');
-  $('#btn-import').innerHTML = `${icon('upload', 18)}GPX/TCX importieren`;
+  $('#tabbar').innerHTML = NAV.map((n) => `<a class="tab" href="${n.href}">${icon(n.ic, 22)}<span>${n.label === 'Einstellungen' ? 'Mehr' : n.label}</span></a>`).join('');
+  $('#btn-import').innerHTML = `${icon('upload', 18)}Datei importieren`;
+  $('#btn-add').innerHTML = `${icon('circle-plus', 18)}Aktivität eintragen`;
   $('#btn-import-m').innerHTML = icon('upload', 22);
+  $('#btn-add-m').innerHTML = icon('circle-plus', 22);
 }
 
 function setNav(h, title) {
-  const key = h.startsWith('#/activity') ? '#/' : h.startsWith('#/schlaf') ? '#/schlaf' : h;
+  const key = h.startsWith('#/activity') ? '#/' : h;
   document.querySelectorAll('.navlink, .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === key));
   $('#page-title').textContent = title;
   document.title = title === 'Übersicht' ? 'Matterwatch' : `${title} · Matterwatch`;
@@ -184,9 +183,11 @@ async function route() {
   const m = h.match(/^#\/activity\/(.+)$/);
   if (m) { setNav(h, 'Aktivität'); return renderDetail(decodeURIComponent(m[1])); }
   if (h === '#/record') { setNav(h, 'Aufzeichnen'); return renderRecord(); }
-  if (h.startsWith('#/schlaf')) { setNav('#/schlaf', 'Schlaf'); document.body.dataset.view = 'sleep'; return renderSleep(view, { toast, confirmDialog, date: h.split('/')[2] || null }); }
-  if (h === '#/uhr') { setNav(h, 'Uhr'); document.body.dataset.view = 'watch'; return renderWatch(view, { toast, createActivity, confirmDialog, metric }); }
+  if (h === '#/stats') { setNav(h, 'Statistik'); document.body.dataset.view = 'stats'; return renderStats(view, { rerender: route }); }
+  if (h === '#/gear') { setNav(h, 'Ausrüstung'); document.body.dataset.view = 'gear'; return renderGear(view, { rerender: route }); }
   if (h === '#/settings') { setNav(h, 'Einstellungen'); document.body.dataset.view = 'settings'; return renderSettings(view, { toast, confirmDialog, download, loadDemos, rerender: route }); }
+  // Alte Links auf entfernte Seiten (Uhr, Schlaf) landen in der Übersicht
+  if (h !== '#/' && h !== '#') history.replaceState(null, '', '#/');
   setNav('#/', 'Übersicht');
   return renderFeed();
 }
@@ -203,37 +204,53 @@ function greeting() {
   return h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
 }
 
+function matches(a, q) {
+  if (!q) return true;
+  const hay = `${a.name} ${a.description || ''} ${sportOf(a.sport).label}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+}
+
 async function renderFeed() {
-  const acts = (await db.all()).sort((a, b) => b.startTime - a.startTime);
+  const [acts, gear] = await Promise.all([db.all(), gearDb.all().catch(() => [])]);
+  acts.sort((a, b) => b.startTime - a.startTime);
   document.body.dataset.view = 'feed';
   if (!acts.length) return renderEmpty();
 
   const thisWeek = weekStart(Date.now());
   const weekActs = acts.filter((a) => a.startTime >= thisWeek);
   const sum = (arr, k) => arr.reduce((s, a) => s + (a.stats[k] || 0), 0);
-  const weekDist = sum(weekActs, 'distance'), weekGain = sum(weekActs, 'elevationGain');
+  const weekDist = sum(weekActs, 'distance'), weekGain = sum(weekActs, 'elevationGain'), weekTime = sum(weekActs, 'movingTime');
   const weeks = [];
   for (let i = 11; i >= 0; i--) {
     const ws = new Date(thisWeek); ws.setDate(ws.getDate() - i * 7);
     const we = new Date(ws); we.setDate(we.getDate() + 7);
     const inWeek = acts.filter((a) => a.startTime >= ws.getTime() && a.startTime < we.getTime());
-    weeks.push({ label: `${ws.getDate()}.${ws.getMonth() + 1}.`, value: sum(inWeek, 'distance') / 1000, current: i === 0 });
+    weeks.push({ label: `${ws.getDate()}.${ws.getMonth() + 1}.`, value: sum(inWeek, 'movingTime') / 3600, current: i === 0 });
   }
   const bySport = {};
   for (const a of acts) {
     const b = (bySport[a.sport] ||= { n: 0, dist: 0, gain: 0, time: 0 });
-    b.n++; b.dist += a.stats.distance; b.gain += a.stats.elevationGain; b.time += a.stats.movingTime;
+    b.n++; b.dist += a.stats.distance || 0; b.gain += a.stats.elevationGain || 0; b.time += a.stats.movingTime || 0;
   }
-  const best = (k) => acts.reduce((m, a) => ((a.stats[k] ?? -Infinity) > (m?.stats[k] ?? -Infinity) ? a : m), null);
+  const best = (f) => acts.reduce((m, a) => ((f(a) ?? -Infinity) > (m ? f(m) ?? -Infinity : -Infinity) ? a : m), null);
+  const fastest = (key, sports) => acts.filter((a) => sports.includes(a.sport) && a.stats.best?.[key])
+    .reduce((m, a) => (!m || a.stats.best[key] < m.stats.best[key] ? a : m), null);
   const records = [
-    ['Längste Strecke', best('distance'), (a) => fmtDist(a.stats.distance, 1)],
-    ['Meiste Höhenmeter', best('elevationGain'), (a) => fmtEle(a.stats.elevationGain)],
-    ['Höchster Punkt', best('maxEle'), (a) => fmtEle(a.stats.maxEle)],
-    ['Längste Dauer', best('movingTime'), (a) => fmtDurationShort(a.stats.movingTime)],
-  ].filter((r) => r[1]);
-  const filtered = feedFilter === 'all' ? acts : acts.filter((a) => a.sport === feedFilter);
+    ['Längste Strecke', best((a) => a.stats.distance), (a) => fmtDist(a.stats.distance, 1)],
+    ['Meiste Höhenmeter', best((a) => a.stats.elevationGain), (a) => fmtEle(a.stats.elevationGain)],
+    ['Höchster Punkt', best((a) => a.stats.maxEle), (a) => fmtEle(a.stats.maxEle)],
+    ['Längste Dauer', best((a) => a.stats.movingTime), (a) => fmtDurationShort(a.stats.movingTime)],
+    ['Schnellste 5 km (Lauf)', fastest('d5000', ['run', 'trailrun']), (a) => fmtDuration(a.stats.best.d5000)],
+    ['Schnellste 1.000 Hm', fastest('v1000', Object.keys(SPORTS).filter((k) => SPORTS[k].climb)), (a) => fmtDuration(a.stats.best.v1000)],
+  ].filter((r) => r[1] && (r[0] !== 'Höchster Punkt' || r[1].stats.maxEle != null));
+  const filtered = acts.filter((a) => (feedFilter === 'all' || a.sport === feedFilter) && matches(a, feedQuery));
   const shown = filtered.slice(0, feedLimit);
-  const night = await lastNight();
+  const series = fitnessSeries(acts, 14);
+  const now = series[series.length - 1];
+  const form = formLabel(now.tsb, now.ctl);
+  const weekLoad = weekActs.reduce((s, a) => s + loadOf(a).value, 0);
+  const use = gearUsage(acts, gear);
+  const worn = gear.filter((g) => !g.retired && g.limitKm > 0 && use.get(g.id).dist / 1000 >= g.limitKm);
   const goal = (val, target, unit, fmt) => target > 0 ? `
     <div class="goal">
       <div class="goal-row"><span>Wochenziel ${unit}</span><span>${fmt(val)} / ${fmt(target)}</span></div>
@@ -244,7 +261,10 @@ async function renderFeed() {
     <section class="page">
       <div class="page-head">
         <div><div class="eyebrow">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greeting()}</h1></div>
-        <div class="actions"><a class="btn" href="#/record">${icon('player-record', 18)}Aufzeichnen</a></div>
+        <div class="actions">
+          <button class="btn" data-act="add">${icon('circle-plus', 18)}Eintragen</button>
+          <a class="btn primary" href="#/record">${icon('player-record', 18)}Aufzeichnen</a>
+        </div>
       </div>
 
       <div class="hero-week">
@@ -252,56 +272,62 @@ async function renderFeed() {
           <div><div class="eyebrow">Diese Woche</div><h2>${weekActs.length ? `${weekActs.length} ${weekActs.length === 1 ? 'Aktivität' : 'Aktivitäten'}` : 'Noch keine Aktivität'}</h2></div>
           <div class="hero-metrics">
             ${metric('Distanz', fmtDist(weekDist, 1), 'xl')}
-            ${metric('Zeit', fmtDurationShort(sum(weekActs, 'movingTime')), 'xl')}
+            ${metric('Zeit', fmtDurationShort(weekTime), 'xl')}
             ${metric('Höhenmeter', fmtEle(weekGain), 'xl')}
+            ${metric('Belastung', fmtNum(weekLoad), 'xl')}
           </div>
-          ${goal(weekDist / 1000, prefs.goalKm, 'Distanz', (v) => `${v.toFixed(v < 10 ? 1 : 0).replace('.', ',')} km`)}
-          ${goal(weekGain, prefs.goalGain, 'Höhenmeter', (v) => `${Math.round(v).toLocaleString('de-DE')} m`)}
+          ${goal(weekDist / 1000, prefs.goalKm, 'Distanz', (v) => `${fmtNum(v, v < 10 ? 1 : 0)} km`)}
+          ${goal(weekGain, prefs.goalGain, 'Höhenmeter', (v) => `${fmtNum(v)} m`)}
+          ${goal(weekTime / 3600, prefs.goalHours, 'Zeit', (v) => `${fmtNum(v, 1)} h`)}
         </div>
       </div>
 
       <div class="overview">
         <div>
           <div class="toolbar">
-            <div class="chips">
-              <button class="chip ${feedFilter === 'all' ? 'on' : ''}" data-f="all">Alle</button>
-              ${Object.keys(bySport).map((k) => `<button class="chip ${feedFilter === k ? 'on' : ''}" data-f="${k}">${icon(sportOf(k).ic, 16)}${sportOf(k).label}</button>`).join('')}
-            </div>
+            <label class="search">${icon('search', 16)}<input type="search" id="q" placeholder="Aktivitäten suchen" value="${esc(feedQuery)}" aria-label="Aktivitäten suchen"></label>
           </div>
-          <div class="cards">
-            ${shown.map(cardHTML).join('') || '<p class="muted">Keine Aktivitäten in dieser Sportart.</p>'}
+          <div class="chips feed-chips">
+            <button class="chip ${feedFilter === 'all' ? 'on' : ''}" data-f="all">Alle</button>
+            ${Object.keys(bySport).sort((a, b) => bySport[b].n - bySport[a].n).map((k) => `<button class="chip ${feedFilter === k ? 'on' : ''}" data-f="${k}">${icon(sportOf(k).ic, 16)}${sportOf(k).label}</button>`).join('')}
+          </div>
+          <div class="cards" id="cards">
+            ${shown.map(cardHTML).join('') || `<p class="muted">${feedQuery ? 'Keine Treffer.' : 'Keine Aktivitäten in dieser Sportart.'}</p>`}
           </div>
           ${filtered.length > shown.length ? `<div class="more"><button class="btn" id="more">${icon('plus', 18)}Weitere ${Math.min(30, filtered.length - shown.length)} von ${filtered.length - shown.length} anzeigen</button></div>` : ''}
           ${acts.some((a) => a.source === 'demo') ? '<p class="hint center">Demo-Aktivitäten kannst du in der Detailansicht oder unter Einstellungen löschen.</p>' : ''}
         </div>
         <aside class="side-col">
-          ${night ? `
-          <a class="panel sleep-mini" href="#/schlaf">
-            ${sleepRing(night, 64)}
-            <div class="sm-text">
-              <div class="eyebrow">Schlaf letzte Nacht</div>
-              <b>${night.rating}</b>
-              <small>${HFSleep.fmtDur(night.asleep)} · ${new Date(night.bed).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}–${new Date(night.wake).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</small>
-            </div>
-            <span class="card-chev">${icon('chevron-right', 20)}</span>
+          ${worn.length ? `
+          <a class="panel gear-alert" href="#/gear">
+            ${icon('alert-triangle', 22)}
+            <span><b>${worn.length === 1 ? esc(worn[0].name) : `${worn.length} Ausrüstungsteile`}</b><small>Verschleißgrenze erreicht – Zeit für Ersatz?</small></span>
           </a>` : ''}
+          <a class="panel form-mini" href="#/stats">
+            <div class="fm-head"><span class="eyebrow">Form</span><span class="form-badge sm ${form.tone}">${esc(form.label)}</span></div>
+            <div class="fm-metrics">
+              ${metric('Fitness', fmtNum(now.ctl))}
+              ${metric('Ermüdung', fmtNum(now.atl))}
+              ${metric('Form', `${now.tsb >= 0 ? '+' : ''}${fmtNum(now.tsb)}`)}
+            </div>
+          </a>
           <div class="panel">
-            <div class="panel-head"><h3>Letzte 12 Wochen</h3><small>km</small></div>
+            <div class="panel-head"><h3>Letzte 12 Wochen</h3><small>Stunden</small></div>
             <div class="panel-pad"><canvas class="weekly" id="weekly"></canvas></div>
           </div>
           <div class="panel">
-            <div class="panel-head"><h3>Persönliche Rekorde</h3>${icon('target', 18, 'muted')}</div>
+            <div class="panel-head"><h3>Persönliche Rekorde</h3>${icon('trophy', 18, 'muted')}</div>
             <div class="records">
               ${records.map(([label, a, f]) => `<a href="#/activity/${encodeURIComponent(a.id)}"><span>${label}<small>${esc(a.name)}</small></span><b>${mv(f(a))}</b></a>`).join('')}
             </div>
           </div>
           <div class="panel">
-            <div class="panel-head"><h3>Gesamt nach Sportart</h3></div>
+            <div class="panel-head"><h3>Gesamt nach Sportart</h3><a class="link" href="#/stats">Statistik</a></div>
             <ul class="totals">
-              ${Object.entries(bySport).sort((a, b) => b[1].dist - a[1].dist).map(([k, v]) => `
+              ${Object.entries(bySport).sort((a, b) => b[1].time - a[1].time).map(([k, v]) => `
                 <li>${sportBadge(k, 'sm')}
                 <span class="t-name">${sportOf(k).label}<small>${v.n} ${v.n === 1 ? 'Aktivität' : 'Aktivitäten'}</small></span>
-                <span class="t-val">${mv(fmtDist(v.dist, 0))}<small>${fmtEle(v.gain)} hoch</small></span></li>`).join('')}
+                <span class="t-val">${v.dist > 100 ? mv(fmtDist(v.dist, 0)) : mv(fmtDurationShort(v.time))}<small>${v.gain > 0 ? `${fmtEle(v.gain)} hoch` : `${v.dist > 100 ? fmtDurationShort(v.time) : ''}`}</small></span></li>`).join('')}
             </ul>
           </div>
         </aside>
@@ -314,6 +340,18 @@ async function renderFeed() {
   const ro = new ResizeObserver(redraw); ro.observe(canvas);
   cleanup = () => ro.disconnect();
   view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { feedFilter = b.dataset.f; feedLimit = 30; renderFeed(); }));
+  view.querySelector('[data-act=add]').onclick = () => manualDialog();
+  const q = $('#q');
+  let qt;
+  q.oninput = () => {
+    clearTimeout(qt);
+    qt = setTimeout(() => {
+      feedQuery = q.value.trim(); feedLimit = 30;
+      const list = acts.filter((a) => (feedFilter === 'all' || a.sport === feedFilter) && matches(a, feedQuery));
+      $('#cards').innerHTML = list.slice(0, feedLimit).map(cardHTML).join('') || '<p class="muted">Keine Treffer.</p>';
+      view.querySelector('.more')?.remove();
+    }, 150);
+  };
   const more = view.querySelector('#more');
   if (more) more.onclick = () => { const y = window.scrollY; feedLimit += 30; renderFeed().then(() => window.scrollTo(0, y)); };
 }
@@ -324,44 +362,90 @@ function renderEmpty() {
       <div class="empty-inner">
         ${logoMark(64)}
         <h1>Deine Touren. In 3D.</h1>
-        <p>Importiere GPX- oder TCX-Dateien aus Garmin, Komoot, Alpenverein aktiv oder Strava oder zeichne direkt auf. Danach spielst du jede Aktivität auf einer 3D-Satellitenkarte ab.</p>
+        <p>Importiere GPX-, TCX- oder FIT-Dateien aus Garmin, Komoot, Alpenverein aktiv, Suunto, Wahoo oder Strava, zeichne direkt auf oder trage Training ohne GPS ein. Jede Tour spielst du danach auf einer 3D-Satellitenkarte ab.</p>
         <div class="empty-actions">
-          <button class="btn primary lg" data-act="import">${icon('upload', 20)}GPX/TCX importieren</button>
-          <button class="btn lg" data-act="demo">${icon('mountain', 20)}Demo-Touren laden</button>
+          <button class="btn primary lg" data-act="import">${icon('upload', 20)}Datei importieren</button>
+          <button class="btn lg" data-act="add">${icon('circle-plus', 20)}Eintragen</button>
+          <button class="btn lg" data-act="demo">${icon('mountain', 20)}Demo laden</button>
         </div>
         <p class="hint">Dateien kannst du auch einfach auf die Seite ziehen.</p>
       </div>
     </section>`;
   view.querySelector('[data-act=import]').onclick = () => $('#file-input').click();
+  view.querySelector('[data-act=add]').onclick = () => manualDialog();
   view.querySelector('[data-act=demo]').onclick = (e) => loadDemos(e.currentTarget);
 }
 
 function cardHTML(a) {
   const s = sportOf(a.sport), st = a.stats;
   const preview = a.preview || [];
+  const stats = hasDistance(a) ? `
+          ${metric('Distanz', fmtDist(st.distance))}
+          ${metric('Zeit', fmtDuration(st.movingTime))}
+          ${metric(s.pace ? 'Ø Pace' : 'Ø Tempo', speedOf(s, st.avgSpeed))}
+          ${metric('Aufstieg', fmtEle(st.elevationGain))}` : `
+          ${metric('Zeit', fmtDuration(st.movingTime))}
+          ${metric('Belastung', fmtNum(loadOf(a).value))}
+          ${metric('Kalorien', `${fmtNum(kcalOf(a))} kcal`)}
+          ${metric(st.avgHr ? 'Ø Puls' : 'Anstrengung', st.avgHr ? `${st.avgHr} bpm` : a.rpe ? `${a.rpe}/10` : '–')}`;
   return `
     <a class="card" href="#/activity/${encodeURIComponent(a.id)}">
       <div class="card-head">
         ${sportBadge(a.sport)}
         <div class="card-titles">
           <div class="card-title">${esc(a.name)}</div>
-          <div class="card-sub">${s.label} · ${fmtDateTime(a.startTime)}</div>
+          <div class="card-sub">${s.label} · ${fmtDateTime(a.startTime)}${a.manual ? ' · ohne GPS' : ''}</div>
         </div>
       </div>
       <div class="card-body">
-        <div class="card-stats">
-          ${metric('Distanz', fmtDist(st.distance))}
-          ${metric('Zeit', fmtDuration(st.movingTime))}
-          ${metric(s.pace ? 'Ø Pace' : 'Ø Tempo', paceOrSpeed(s, st.avgSpeed))}
-          ${metric('Aufstieg', fmtEle(st.elevationGain))}
-        </div>
-        <div class="card-route">${routeSVG(preview, s.color, 100)}</div>
+        <div class="card-stats">${stats}</div>
+        <div class="card-route ${preview.length ? '' : 'no-map'}" style="--c:${s.color}">${preview.length ? routeSVG(preview, s.color, 100) : icon(s.ic, 34)}</div>
         <span class="card-chev">${icon('chevron-right', 20)}</span>
       </div>
     </a>`;
 }
 
-// ---------------- Detail mit 3D-Wiedergabe ----------------
+// ---------------- Bausteine Detailansicht ----------------
+function zonesHTML(hrHist) {
+  const t = zoneTimes(hrHist);
+  if (!t) return '';
+  const total = t.reduce((a, b) => a + b, 0) || 1;
+  const b = zoneBounds();
+  return `
+    <div class="section-title"><h2>Pulszonen</h2><small>max. Puls ${prefs.hrMax} bpm · <a href="#/settings">ändern</a></small></div>
+    <div class="zone-bar">${t.map((s, i) => s > 0 ? `<i style="width:${(s / total * 100).toFixed(2)}%;background:${ZONES[i].color}" title="${ZONES[i].label}: ${fmtDurationShort(s)}"></i>` : '').join('')}</div>
+    <ul class="zones">${ZONES.map((z, i) => `
+      <li><i style="background:${z.color}"></i><span>${z.label}<small>${b[i]}${b[i + 1] ? `–${b[i + 1] - 1}` : '+'} bpm</small></span>
+      <b>${fmtDurationShort(t[i])}</b><em>${Math.round(t[i] / total * 100)} %</em></li>`).join('')}
+    </ul>`;
+}
+
+function bestHTML(act) {
+  const b = act.stats.best || {};
+  const label = { d1000: '1 km', d5000: '5 km', d10000: '10 km', d21097: 'Halbmarathon', d42195: 'Marathon' };
+  const s = sportOf(act.sport);
+  const rows = [];
+  if (s.pace || ['ride', 'gravel', 'mtb', 'ebike'].includes(act.sport)) {
+    for (const k of Object.keys(label)) if (b[k]) rows.push([label[k], fmtDuration(b[k])]);
+  }
+  if (s.climb) for (const v of BEST_VERT) if (b[`v${v}`]) rows.push([`${fmtNum(v)} Hm am Stück`, `${fmtDuration(b[`v${v}`])} · ${fmtNum(v / b[`v${v}`] * 3600)} Hm/h`]);
+  if (!rows.length) return '';
+  return `<div class="section-title"><h2>Bestzeiten in dieser Aktivität</h2></div>
+    <div class="stat-table one">${rows.map(([l, v]) => `<div>${l}<b>${mv(v)}</b></div>`).join('')}</div>`;
+}
+
+function effortHTML(act) {
+  const ld = loadOf(act);
+  const k = kcalOf(act);
+  return `
+    <div class="effort">
+      <div><span>Belastung</span><b>${fmtNum(ld.value)}</b><small>${loadRating(ld.value)} · ${LOAD_LABEL[ld.source]}</small></div>
+      <div><span>Kalorien</span><b>${fmtNum(k)}<small> kcal</small></b><small>geschätzt</small></div>
+      <div><span>Anstrengung</span><b>${act.rpe ? `${act.rpe}<small>/10</small>` : '–'}</b><small>${act.rpe ? RPE_LABELS[act.rpe] : 'unter „Bearbeiten“'}</small></div>
+    </div>`;
+}
+
+// ---------------- Detail ----------------
 const PLAY = '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.8l11-7.2c.6-.4.6-1.2 0-1.6l-11-7.2c-.7-.5-1.6 0-1.6.8z" fill="currentColor"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24" width="24" height="24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/></svg>';
 
@@ -370,11 +454,16 @@ async function renderDetail(id) {
   const act = await db.getFull(id);
   if (token !== navToken) return;
   if (!act) { view.innerHTML = `<section class="page"><h1>Aktivität nicht gefunden</h1><p><a class="btn" href="#/">Zur Übersicht</a></p></section>`; return; }
+  if (act.manual || act.points.length < 2) return renderManualDetail(act, token);
   document.body.dataset.view = 'detail';
   const s = sportOf(act.sport);
-  const an = analyze(act.points, s.speed);
+  const an = analyze(act.points, s.speed || 2);
   const st = an.summary;
+  // Ältere Aktivitäten bekommen die neuen Kennzahlen (Bestzeiten, Pulszonen, Aufstiegsrate) beim ersten Öffnen
+  if (!act.stats.best) { act.stats = st; const { points, ...meta } = act; db.put(meta).catch(() => {}); }
   const hasHr = act.points.some((p) => p.hr);
+  const gearHtml = await gearBadge(act.gearId);
+  if (token !== navToken) return;
   $('#page-title').textContent = act.name;
 
   view.innerHTML = `
@@ -426,6 +515,7 @@ async function renderDetail(id) {
               <div class="muted">${s.label} · ${fmtDate(act.startTime)}${an.hasTime ? ', ' + new Date(act.startTime).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : ''}</div>
             </div>
           </div>
+          ${gearHtml ? `<div class="meta-row">${gearHtml}</div>` : ''}
           ${act.description ? `<p class="desc">${esc(act.description)}</p>` : ''}
         </div>
         <div class="side-body">
@@ -435,17 +525,21 @@ async function renderDetail(id) {
             ${metric('Aufstieg', fmtEle(st.elevationGain))}
           </div>
           <div class="stat-table">
-            <div>${s.pace ? 'Ø Pace' : 'Ø Tempo'}<b>${mv(paceOrSpeed(s, st.avgSpeed))}</b></div>
+            <div>${s.pace ? 'Ø Pace' : 'Ø Tempo'}<b>${mv(speedOf(s, st.avgSpeed))}</b></div>
             <div>Gesamtzeit<b>${fmtDuration(st.duration)}</b></div>
             <div>Abstieg<b>${mv(fmtEle(st.elevationLoss))}</b></div>
             <div>Max. Tempo<b>${mv(fmtSpeed(st.maxSpeed))}</b></div>
             <div>Höchster Punkt<b>${mv(fmtEle(st.maxEle))}</b></div>
             <div>Tiefster Punkt<b>${mv(fmtEle(st.minEle))}</b></div>
+            ${st.vam ? `<div title="Ø Höhenmeter pro Stunde in Anstiegen">Aufstiegsrate<b>${fmtNum(st.vam)}<small>Hm/h</small></b></div><div>Zeit im Anstieg<b>${fmtDurationShort(st.climbTime)}</b></div>` : ''}
             ${st.avgHr ? `<div>Ø Puls<b>${st.avgHr}<small>bpm</small></b></div><div>Max. Puls<b>${st.maxHr}<small>bpm</small></b></div>` : ''}
           </div>
           ${an.hasTime ? '' : '<p class="hint">Diese Datei enthält keine Zeitstempel. Die Zeiten sind aus einem typischen Tempo geschätzt.</p>'}
+          ${effortHTML(act)}
           <div class="section-title"><h2>Höhenprofil</h2><small>Klicken oder ziehen zum Spulen</small></div>
           <canvas id="profile" class="profile"></canvas>
+          ${zonesHTML(st.hrHist)}
+          ${bestHTML(act)}
           ${an.splits.length > 1 ? `
           <div class="section-title"><h2>Splits</h2></div>
           <table class="splits">
@@ -455,7 +549,6 @@ async function renderDetail(id) {
           <div class="action-row">
             <button class="btn sm" data-act="edit">${icon('pencil', 16)}Bearbeiten</button>
             <button class="btn sm" data-act="gpx">${icon('download', 16)}GPX</button>
-            <button class="btn sm" data-act="watch" title="Diese Strecke als Tour an die Uhr senden">${icon('device-watch', 16)}An Uhr senden</button>
             <button class="btn sm" data-act="dem" title="Höhenwerte aus dem Geländemodell neu berechnen">${icon('mountain', 16)}Höhen korrigieren</button>
             <button class="btn sm ghost danger" data-act="delete">${icon('trash', 16)}Löschen</button>
           </div>
@@ -474,7 +567,7 @@ async function renderDetail(id) {
     hud.time.innerHTML = mv(fmtDuration(state.time));
     hud.dist.innerHTML = mv(fmtDist(state.dist));
     hud.ele.innerHTML = mv(fmtEle(state.ele));
-    hud.speed.innerHTML = mv(paceOrSpeed(s, state.speed));
+    hud.speed.innerHTML = mv(speedOf(s, state.speed));
     hud.grade.innerHTML = mv(`${(state.grade * 100).toFixed(0)} %`);
     if (hud.hr) hud.hr.textContent = state.hr ? `${Math.round(state.hr)}` : '–';
     clock.textContent = `${fmtDuration(state.time)} / ${fmtDuration(st.duration)}`;
@@ -487,7 +580,7 @@ async function renderDetail(id) {
   };
 
   profile = new ElevationProfile($('#profile'), an, {
-    color: s.color, pace: s.pace,
+    color: s.color, pace: s.pace, paceUnit: s.paceUnit,
     onSeek: (d) => { if (player) player.seek(player.timeAtDist(d)); },
   });
   profile.draw();
@@ -506,7 +599,7 @@ async function renderDetail(id) {
     const g = player?.setColorMode(prefs.color);
     const lg = $('#legend');
     if (!g) { lg.hidden = true; return; }
-    const unit = { speed: (v) => paceOrSpeed(s, v), grade: (v) => `${Math.round(v * 100)} %`, ele: fmtEle, hr: (v) => `${Math.round(v)} bpm` }[prefs.color];
+    const unit = { speed: (v) => speedOf(s, v), grade: (v) => `${Math.round(v * 100)} %`, ele: fmtEle, hr: (v) => `${Math.round(v)} bpm` }[prefs.color];
     lg.hidden = false;
     lg.innerHTML = `<span>${unit(g.lo)}</span><i></i><span>${unit(g.hi)}</span>`;
   }
@@ -540,6 +633,7 @@ async function renderDetail(id) {
 
   function onKey(e) {
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range') return;
+    if ($('#modal-root').childElementCount) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     if (e.code === 'ArrowRight' && player) player.seek(player.t + player.total * 0.02);
     if (e.code === 'ArrowLeft' && player) player.seek(player.t - player.total * 0.02);
@@ -554,22 +648,15 @@ async function renderDetail(id) {
       await db.remove(act.id); toast('Aktivität gelöscht'); location.hash = '#/';
     }
     if (a === 'edit') editDialog(act);
-    if (a === 'watch') {
-      const r = await createRoute({ name: act.name, sport: act.sport, points: act.points.map((p) => ({ ...p })), source: 'activity' });
-      if (!watchConf.ok) { toast('Tour gespeichert. Bitte zuerst die Uhr koppeln.'); location.hash = '#/uhr'; return; }
-      try { await sendRoute(r); toast('An die Uhr gesendet. Jetzt auf der Uhr synchronisieren.', 'ok'); }
-      catch (err) { toast(err.message, 'error'); }
-    }
     if (a === 'dem') {
       const label = btn.innerHTML;
       btn.disabled = true; btn.textContent = 'Berechne …';
       const ok = await fillElevations(act.points, { overwrite: true }).catch(() => false);
       if (!ok) { toast('Geländemodell nicht erreichbar.', 'error'); btn.disabled = false; btn.innerHTML = label; return; }
-      act.stats = analyze(act.points, s.speed).summary;
+      act.stats = analyze(act.points, s.speed || 2).summary;
       await db.put(act); toast('Höhen aus dem Geländemodell übernommen', 'ok'); route();
     }
   });
-
 
   // Karte zuletzt laden – Seitenleiste und Bedienung sind sofort benutzbar
   try { map = await createMap($('#map'), { center: [first.lon, first.lat], zoom: 12 }); }
@@ -595,39 +682,166 @@ async function renderDetail(id) {
   });
 }
 
+async function renderManualDetail(act, token) {
+  document.body.dataset.view = 'manual';
+  const s = sportOf(act.sport), st = act.stats;
+  const gearHtml = await gearBadge(act.gearId);
+  if (token !== navToken) return;
+  $('#page-title').textContent = act.name;
+  view.innerHTML = `
+    <section class="page narrow">
+      <a href="#/" class="back">${icon('arrow-left', 16)}Übersicht</a>
+      <div class="panel manual-head" style="--c:${s.color}">
+        <div class="title-row">
+          ${sportBadge(act.sport, 'lg')}
+          <div>
+            <h1>${esc(act.name)}</h1>
+            <div class="muted">${s.label} · ${fmtDate(act.startTime)}, ${new Date(act.startTime).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr · ohne GPS</div>
+          </div>
+        </div>
+        ${gearHtml ? `<div class="meta-row">${gearHtml}</div>` : ''}
+        ${act.description ? `<p class="desc">${esc(act.description)}</p>` : ''}
+        <div class="manual-metrics">
+          ${metric('Dauer', fmtDuration(st.movingTime), 'lg')}
+          ${hasDistance(act) ? metric('Distanz', fmtDist(st.distance), 'lg') : ''}
+          ${hasDistance(act) ? metric(s.pace ? 'Ø Pace' : 'Ø Tempo', speedOf(s, st.avgSpeed), 'lg') : ''}
+          ${st.elevationGain > 0 ? metric('Aufstieg', fmtEle(st.elevationGain), 'lg') : ''}
+          ${st.avgHr ? metric('Ø Puls', `${st.avgHr} bpm`, 'lg') : ''}
+          ${st.maxHr ? metric('Max. Puls', `${st.maxHr} bpm`, 'lg') : ''}
+        </div>
+        ${effortHTML(act)}
+        ${zonesHTML(st.hrHist)}
+        <div class="action-row">
+          <button class="btn sm" data-act="edit">${icon('pencil', 16)}Bearbeiten</button>
+          <button class="btn sm ghost danger" data-act="delete">${icon('trash', 16)}Löschen</button>
+        </div>
+      </div>
+    </section>`;
+  view.querySelector('.action-row').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-act]')?.dataset.act;
+    if (a === 'edit') manualDialog(act);
+    if (a === 'delete' && await confirmDialog(`„${act.name}“ wirklich löschen?`)) {
+      await db.remove(act.id); toast('Aktivität gelöscht'); location.hash = '#/';
+    }
+  });
+}
+
 function splitsHTML(splits, s) {
   const speeds = splits.map((x) => x.distance / x.time);
   const max = Math.max(...speeds);
   return splits.map((x, i) => {
     const v = speeds[i];
     return `<tr><td>${Number.isInteger(x.km) ? x.km : x.km.toFixed(1).replace('.', ',')}</td>
-      <td>${paceOrSpeed(s, v)}</td>
+      <td>${speedOf(s, v)}</td>
       <td class="bar-cell"><i style="width:${Math.round((v / max) * 100)}%;background:${s.color}"></i></td>
       <td class="${x.eleDiff >= 0 ? 'up' : 'down'}">${x.eleDiff >= 0 ? '+' : ''}${Math.round(x.eleDiff)} m</td></tr>`;
   }).join('');
 }
 
-function editDialog(act) {
+async function editDialog(act) {
+  const gear = await gearDb.all().catch(() => []);
   modal(`
     <h2>Aktivität bearbeiten</h2>
     <label class="field">Name<input id="e-name" value="${esc(act.name)}" maxlength="120"></label>
-    <label class="field">Sportart<select id="e-sport">${sportOptions(act.sport)}</select></label>
+    <div class="field-row">
+      <label class="field">Sportart<select id="e-sport">${sportOptions(act.sport)}</select></label>
+      <label class="field">Ausrüstung<select id="e-gear">${gearOptions(gear, act.gearId)}</select></label>
+    </div>
+    ${rpeField('e-rpe', act.rpe)}
     <label class="field">Beschreibung<textarea id="e-desc" rows="3" maxlength="1000">${esc(act.description || '')}</textarea></label>
     <div class="modal-actions"><button class="btn ghost" data-a="cancel">Abbrechen</button><button class="btn primary" data-a="save">Speichern</button></div>`,
-  (m, close) => m.addEventListener('click', async (e) => {
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (a === 'cancel') close();
-    if (a === 'save') {
-      act.name = $('#e-name', m).value.trim() || act.name;
-      act.description = $('#e-desc', m).value.trim();
-      if (act.sport !== $('#e-sport', m).value) {
-        act.sport = $('#e-sport', m).value;
-        act.stats = analyze(act.points, sportOf(act.sport).speed).summary;
+  (m, close) => {
+    const getRpe = bindRpe(m, 'e-rpe');
+    m.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'cancel') close();
+      if (a === 'save') {
+        act.name = $('#e-name', m).value.trim() || act.name;
+        act.description = $('#e-desc', m).value.trim();
+        act.gearId = $('#e-gear', m).value || null;
+        act.rpe = getRpe();
+        if (act.sport !== $('#e-sport', m).value) {
+          act.sport = $('#e-sport', m).value;
+          act.stats = analyze(act.points, sportOf(act.sport).speed || 2).summary;
+        }
+        const { points, ...meta } = act; // Spur bleibt unverändert – nur Metadaten schreiben
+        await db.put(meta); close(); toast('Gespeichert', 'ok'); route();
       }
-      const { points, ...meta } = act; // Spur bleibt unverändert – nur Metadaten schreiben
-      await db.put(meta); close(); toast('Gespeichert', 'ok'); route();
-    }
-  }));
+    });
+  });
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+function toLocalInput(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** Aktivität ohne GPS eintragen oder bearbeiten */
+async function manualDialog(act = null) {
+  const gear = await gearDb.all().catch(() => []);
+  const st = act?.stats || {};
+  const sport = act?.sport || 'strength';
+  const start = act?.startTime || (() => { const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() - 1); return d.getTime(); })();
+  const dur = st.movingTime || 3600;
+  modal(`
+    <h2>${act ? 'Aktivität bearbeiten' : 'Aktivität eintragen'}</h2>
+    <p class="muted small">Für Training ohne GPS – Halle, Kraft, Yoga, Bouldern – oder um eine Tour nachzutragen.</p>
+    <div class="field-row">
+      <label class="field">Sportart<select id="m-sport">${sportOptions(sport)}</select></label>
+      <label class="field">Start<input id="m-start" type="datetime-local" value="${toLocalInput(start)}"></label>
+    </div>
+    <label class="field">Name<input id="m-name" value="${esc(act?.name || '')}" maxlength="120" placeholder="${esc(autoName(sport, start))}"></label>
+    <div class="field-row">
+      <label class="field">Dauer<span class="dur-in"><input id="m-h" type="number" min="0" max="99" value="${Math.floor(dur / 3600)}" aria-label="Stunden"> h <input id="m-min" type="number" min="0" max="59" value="${Math.round(dur % 3600 / 60)}" aria-label="Minuten"> min</span></label>
+      <label class="field" id="m-dist-f">Distanz (km)<input id="m-dist" type="number" min="0" step="0.01" value="${st.distance ? +(st.distance / 1000).toFixed(2) : ''}" placeholder="optional"></label>
+      <label class="field" id="m-gain-f">Aufstieg (m)<input id="m-gain" type="number" min="0" step="10" value="${st.elevationGain || ''}" placeholder="optional"></label>
+    </div>
+    <div class="field-row">
+      <label class="field">Ø Puls<input id="m-avghr" type="number" min="30" max="230" value="${st.avgHr || ''}" placeholder="optional"></label>
+      <label class="field">Max. Puls<input id="m-maxhr" type="number" min="30" max="240" value="${st.maxHr || ''}" placeholder="optional"></label>
+      <label class="field">Ausrüstung<select id="m-gear">${gearOptions(gear, act ? act.gearId : null)}</select></label>
+    </div>
+    ${rpeField('m-rpe', act?.rpe)}
+    <label class="field">Beschreibung<textarea id="m-desc" rows="2" maxlength="1000" placeholder="z. B. Übungen, Sätze, Routen">${esc(act?.description || '')}</textarea></label>
+    <div class="modal-actions"><button class="btn ghost" data-a="cancel">Abbrechen</button><button class="btn primary" data-a="save">Speichern</button></div>`,
+  async (m, close) => {
+    const q = (s) => $(s, m);
+    const getRpe = bindRpe(m, 'm-rpe');
+    let gearTouched = !!act;
+    q('#m-gear').onchange = () => { gearTouched = true; };
+    const syncSport = async () => {
+      const k = q('#m-sport').value, sp = sportOf(k);
+      q('#m-dist-f').classList.toggle('dim', sp.gps === false && !['treadmill', 'indoorride'].includes(k));
+      q('#m-gain-f').classList.toggle('dim', !sp.climb);
+      q('#m-name').placeholder = autoName(k, new Date(q('#m-start').value).getTime() || Date.now());
+      if (!gearTouched) q('#m-gear').value = (await defaultGearFor(k)) || '';
+    };
+    q('#m-sport').onchange = syncSport;
+    syncSport();
+    m.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'cancel') close();
+      if (a !== 'save') return;
+      const num = (s) => { const v = Number(q(s).value); return Number.isFinite(v) && v > 0 ? v : 0; };
+      const duration = num('#m-h') * 3600 + num('#m-min') * 60;
+      if (!duration) { toast('Bitte eine Dauer angeben.', 'error'); q('#m-min').focus(); return; }
+      const startTime = new Date(q('#m-start').value).getTime() || Date.now();
+      try {
+        const saved = await createManual({
+          id: act?.id, sport: q('#m-sport').value, startTime, duration,
+          name: q('#m-name').value.trim() || null,
+          distance: num('#m-dist') * 1000, gain: num('#m-gain'),
+          avgHr: num('#m-avghr') || null, maxHr: num('#m-maxhr') || null,
+          hrHist: act?.stats?.hrHist || null,
+          rpe: getRpe(), description: q('#m-desc').value.trim(),
+          gearId: q('#m-gear').value || null, source: act?.source || 'manual',
+        });
+        close(); toast(act ? 'Gespeichert' : 'Aktivität eingetragen', 'ok');
+        if (location.hash === `#/activity/${saved.id}`) route(); else location.hash = `#/activity/${saved.id}`;
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
 }
 
 // Wiedergabe als WebM/MP4-Video aufnehmen (zeichnet die Karten-Leinwand auf)
@@ -641,10 +855,7 @@ function startVideo(map, act, player, onDone) {
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec.onstop = () => {
     const ext = (mimeType || '').includes('mp4') ? 'mp4' : 'webm';
-    const url = URL.createObjectURL(new Blob(chunks, { type: mimeType }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `${fileName(act.name)}.${ext}` });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    download(`${fileName(act.name)}.${ext}`, new Blob(chunks, { type: mimeType }));
     toast('Video gespeichert', 'ok');
   };
   player.setVideoMode(true);
@@ -678,12 +889,13 @@ async function renderRecord() {
           ${metric('Distanz', '0 m', '', 'id="r-dist"')}
           ${metric('<span id="r-speed-l">Ø Pace</span>', '–', '', 'id="r-speed"')}
           ${metric('Höhe', '–', '', 'id="r-ele"')}
-          ${metric('GPS-Genauigkeit', '–', '', 'id="r-acc"')}
+          ${metric('Aufstieg', '0 m', '', 'id="r-gain"')}
+          ${metric('GPS-Genauigkeit', '–', 'full', 'id="r-acc"')}
         </div>
         <div class="rec-controls">
-          <label class="field" id="r-sport-wrap" style="margin:0">Sportart<select id="r-sport">${sportOptions(recorder.state.sport)}</select></label>
+          <label class="field" id="r-sport-wrap" style="margin:0">Sportart<select id="r-sport">${sportOptions(recorder.state.sport, (k, s) => s.gps !== false)}</select></label>
           <div class="rec-buttons" id="rec-buttons"></div>
-          <p class="hint">Browser zeichnen nur zuverlässig auf, solange die Seite offen und der Bildschirm an ist. Die Karte ist beim Aufzeichnen 2D, das spart Akku. Für lange Touren eignet sich die Uhr-App oder ein GPX-Import.</p>
+          <p class="hint">Browser zeichnen nur zuverlässig auf, solange die Seite offen und der Bildschirm an ist. Die Karte ist beim Aufzeichnen 2D, das spart Akku. Für lange Touren besser mit Uhr oder Handy-App aufzeichnen und als GPX/FIT importieren.</p>
         </div>
       </div>
     </section>`;
@@ -713,8 +925,9 @@ async function renderRecord() {
     $('#r-dist').innerHTML = mv(fmtDist(st.distance));
     const avg = r.elapsed > 0 ? st.distance / r.elapsed : 0;
     $('#r-speed-l').textContent = sp.pace ? 'Ø Pace' : 'Ø Tempo';
-    $('#r-speed').innerHTML = mv(paceOrSpeed(sp, avg));
+    $('#r-speed').innerHTML = mv(speedOf(sp, avg));
     $('#r-ele').innerHTML = mv(fmtEle(r.current?.ele ?? st.points.at(-1)?.ele));
+    $('#r-gain').innerHTML = mv(fmtEle(st.gain || 0));
     $('#r-acc').innerHTML = r.current?.acc ? mv(`±${Math.round(r.current.acc)} m`) : '–';
     $('#r-sport-wrap').hidden = st.status !== 'idle';
     const status = $('#rec-status');
@@ -779,37 +992,61 @@ async function renderRecord() {
   });
 }
 
-function finishDialog() {
+async function finishDialog() {
   const st = recorder.state;
+  const gear = await gearDb.all().catch(() => []);
+  const defGear = await defaultGearFor(st.sport);
   modal(`
     <h2>Aktivität speichern</h2>
     <p class="muted">${fmtDist(st.distance)} · ${fmtDuration(recorder.elapsed)} · ${st.points.length} GPS-Punkte</p>
-    <label class="field">Name<input id="f-name" placeholder="${sportOf(st.sport).label} am ${new Date().toLocaleDateString('de-DE')}"></label>
-    <label class="field">Sportart<select id="f-sport">${sportOptions(st.sport)}</select></label>
+    <label class="field">Name<input id="f-name" placeholder="${esc(autoName(st.sport, Date.now()))}"></label>
+    <div class="field-row">
+      <label class="field">Sportart<select id="f-sport">${sportOptions(st.sport)}</select></label>
+      <label class="field">Ausrüstung<select id="f-gear">${gearOptions(gear, defGear)}</select></label>
+    </div>
+    ${rpeField('f-rpe', null)}
     <label class="field">Beschreibung<textarea id="f-desc" rows="2"></textarea></label>
     <div class="modal-actions">
       <button class="btn ghost danger" data-a="discard">Verwerfen</button>
       <button class="btn ghost" data-a="back">Weiter aufzeichnen</button>
       <button class="btn primary" data-a="save">Speichern</button>
     </div>`,
-  (m, close) => m.addEventListener('click', async (e) => {
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (a === 'back') { close(); recorder.resume(); }
-    if (a === 'discard' && await confirmDialog('Aufzeichnung wirklich verwerfen?', 'Verwerfen')) { recorder.discard(); route(); }
-    if (a === 'save') {
-      if (recorder.state.points.length < 2) { toast('Noch keine GPS-Punkte aufgezeichnet.', 'error'); return; }
-      const name = $('#f-name', m).value.trim() || null;
-      const sport = $('#f-sport', m).value;
-      const description = $('#f-desc', m).value.trim();
-      const res = recorder.finish();
-      close();
-      try {
-        const act = await createActivity({ name, sport, description, points: res.points, source: 'recording' });
-        toast('Aktivität gespeichert', 'ok');
-        location.hash = `#/activity/${act.id}`;
-      } catch (err) { toast(err.message, 'error'); }
-    }
-  }));
+  (m, close) => {
+    const getRpe = bindRpe(m, 'f-rpe');
+    m.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'back') { close(); recorder.resume(); }
+      if (a === 'discard' && await confirmDialog('Aufzeichnung wirklich verwerfen?', 'Verwerfen')) { recorder.discard(); route(); }
+      if (a === 'save') {
+        if (recorder.state.points.length < 2) { toast('Noch keine GPS-Punkte aufgezeichnet.', 'error'); return; }
+        const name = $('#f-name', m).value.trim() || null;
+        const sport = $('#f-sport', m).value;
+        const description = $('#f-desc', m).value.trim();
+        const gearId = $('#f-gear', m).value || null;
+        const rpe = getRpe();
+        const res = recorder.finish();
+        close();
+        try {
+          const act = await createActivity({ name, sport, description, points: res.points, source: 'recording', rpe, gearId });
+          toast('Aktivität gespeichert', 'ok');
+          location.hash = `#/activity/${act.id}`;
+        } catch (err) { toast(err.message, 'error'); }
+      }
+    });
+  });
+}
+
+// Ältere Aktivitäten im Hintergrund um Bestzeiten, Pulszonen und Aufstiegsrate ergänzen
+async function upgradeStats() {
+  const old = (await db.all()).filter((a) => !a.manual && a.pointCount >= 2 && !a.stats?.best);
+  for (const m of old) {
+    await new Promise((r) => (window.requestIdleCallback || setTimeout)(r));
+    const full = await db.getFull(m.id);
+    if (!full?.points?.length) continue;
+    const { points, ...meta } = full;
+    meta.stats = analyze(points, sportOf(meta.sport).speed || 2).summary;
+    await db.put(meta);
+  }
 }
 
 // ---------------- Start ----------------
@@ -819,6 +1056,8 @@ window.addEventListener('themechange', () => { if (!location.hash.startsWith('#/
 const openImport = () => $('#file-input').click();
 $('#btn-import').onclick = openImport;
 $('#btn-import-m').onclick = openImport;
+$('#btn-add').onclick = () => manualDialog();
+$('#btn-add-m').onclick = () => manualDialog();
 $('#file-input').onchange = (e) => { importFiles(e.target.files); e.target.value = ''; };
 
 let dragDepth = 0;
@@ -847,6 +1086,7 @@ splash?.addEventListener('click', hideSplash);
 
 await route();
 preloadMapLib();
+setTimeout(() => upgradeStats().catch(() => {}), 2500);
 if (recorder.state.status !== 'idle' && location.hash !== '#/record') {
   toast('Eine Aufzeichnung läuft noch. Unter „Aufzeichnen“ fortsetzen.');
 }

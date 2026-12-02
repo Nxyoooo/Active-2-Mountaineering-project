@@ -1,6 +1,6 @@
 node_modules/
 .wrangler/
-relay/relay.json
+galaxy-watch/relay/relay.json
 .buildResult/
 *.wgt
 .DS_Store

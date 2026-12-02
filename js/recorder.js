@@ -25,7 +25,7 @@ export class Recorder {
 
   start(sport) {
     if (!('geolocation' in navigator)) throw new Error('Dein Browser unterstützt kein GPS (Geolocation).');
-    this.state = { status: 'recording', points: [], distance: 0, elapsed: 0, segStart: Date.now(), sport };
+    this.state = { status: 'recording', points: [], distance: 0, gain: 0, eleRef: null, elapsed: 0, segStart: Date.now(), sport };
     this._watch(); this._save(); this._emit();
   }
 
@@ -94,6 +94,13 @@ export class Recorder {
     }
     pts.push(p);
     this.last = p;
+    // Aufstieg live mitzählen (5 m Hysterese gegen GPS-Höhenrauschen; genau wird es nach dem Speichern)
+    if (p.ele != null && !(c.altitudeAccuracy > 30)) {
+      const s = this.state;
+      if (s.eleRef == null) s.eleRef = p.ele;
+      else if (p.ele - s.eleRef > 5) { s.gain = (s.gain || 0) + p.ele - s.eleRef; s.eleRef = p.ele; }
+      else if (p.ele - s.eleRef < -5) s.eleRef = p.ele;
+    }
     this._save(); this._emit();
   }
 

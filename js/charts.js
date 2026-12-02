@@ -15,8 +15,8 @@ function setupCanvas(canvas) {
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 export class ElevationProfile {
-  constructor(canvas, an, { color, pace, onSeek, onHover }) {
-    this.canvas = canvas; this.an = an; this.color = color; this.pace = pace;
+  constructor(canvas, an, { color, pace, paceUnit = 1000, onSeek, onHover }) {
+    this.canvas = canvas; this.an = an; this.color = color; this.pace = pace; this.paceUnit = paceUnit;
     this.onSeek = onSeek; this.onHover = onHover;
     this.cursor = 0; this.hover = null;
     this.pad = { l: 44, r: 10, t: 12, b: 22 };
@@ -135,7 +135,7 @@ export class ElevationProfile {
     if (this.hover != null) {
       const { i, x } = marker(this.hover, false);
       const lines = [fmtDist(this.hover), fmtEle(an.ele[i]), `${(an.grade[i] * 100).toFixed(0)} %`,
-        this.pace ? fmtPace(an.speed[i]) : fmtSpeed(an.speed[i])];
+        this.pace ? fmtPace(an.speed[i], this.paceUnit) : fmtSpeed(an.speed[i])];
       const txt = lines.join('  ·  ');
       ctx.font = '12px system-ui, sans-serif';
       const tw = ctx.measureText(txt).width + 14;
@@ -164,7 +164,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-/** weeks: [{label, value, current}] – value in km */
+/** weeks: [{label, value, current}] – value z. B. in Stunden */
 export function drawWeekly(canvas, weeks) {
   const { ctx, w, h } = setupCanvas(canvas);
   const pad = { l: 6, r: 6, t: 18, b: 18 };

@@ -3,6 +3,10 @@ const R = 6371008.8;
 const toRad = (d) => (d * Math.PI) / 180;
 const toDeg = (r) => (r * 180) / Math.PI;
 
+/** Distanzen (m) und Höhenmeter (m), für die Bestzeiten gesucht werden */
+export const BEST_DIST = [1000, 5000, 10000, 21097, 42195];
+export const BEST_VERT = [100, 500, 1000];
+
 export function haversine(lat1, lon1, lat2, lon2) {
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
@@ -109,6 +113,65 @@ export function analyze(points, sportSpeed = 2.5) {
     if (ele[i] < minEle) minEle = ele[i];
     if (speed[i] > maxSpeed) maxSpeed = speed[i];
   }
+  // Zeit im Anstieg (für Aufstiegsrate, „VAM“) und im Abstieg
+  let climbTime = 0, descTime = 0;
+  for (let i = 1; i < n; i++) {
+    const dt = time[i] - time[i - 1];
+    if (dt <= 0 || dt > 120) continue;
+    const de = ele[i] - ele[i - 1];
+    const dd = dist[i] - dist[i - 1];
+    const g = dd > 0.5 ? de / dd : (de > 0 ? 1 : de < 0 ? -1 : 0);
+    if (g > 0.04 || (grade[i] > 0.06 && de >= 0)) climbTime += dt;
+    else if (g < -0.04 || (grade[i] < -0.06 && de <= 0)) descTime += dt;
+  }
+
+  // Bestzeiten: schnellste Zeit für feste Distanzen und für feste Höhenmeter am Stück
+  const best = {};
+  if (hasTime) {
+    for (const d of BEST_DIST) {
+      if (total < d) break;
+      let lo = 0, bestT = Infinity;
+      for (let j = 1; j < n; j++) {
+        if (dist[j] < d) continue;
+        while (lo < j - 1 && dist[j] - dist[lo + 1] >= d) lo++;
+        const t = (time[j] - time[lo]) * d / Math.max(d, dist[j] - dist[lo]);
+        if (t < bestT) bestT = t;
+      }
+      if (isFinite(bestT) && bestT > 0) best[`d${d}`] = Math.round(bestT);
+    }
+    if (hasEle) {
+      const cg = new Float64Array(n); // kumulierter Aufstieg (geglättete Höhe)
+      for (let i = 1; i < n; i++) cg[i] = cg[i - 1] + Math.max(0, ele[i] - ele[i - 1]);
+      for (const v of BEST_VERT) {
+        if (cg[n - 1] < v) break;
+        let lo = 0, bestT = Infinity;
+        for (let j = 1; j < n; j++) {
+          if (cg[j] < v) continue;
+          while (lo < j - 1 && cg[j] - cg[lo + 1] >= v) lo++;
+          const t = time[j] - time[lo];
+          if (t > 0 && t < bestT) bestT = t;
+        }
+        if (isFinite(bestT)) best[`v${v}`] = Math.round(bestT);
+      }
+    }
+  }
+
+  // Puls-Histogramm in 5-bpm-Schritten (Sekunden je Klasse) – daraus lassen sich Zonen und
+  // Trainingsbelastung jederzeit mit den aktuellen Profilwerten neu berechnen
+  let hrHist = null;
+  if (hasTime) {
+    for (let i = 1; i < n; i++) {
+      const h = points[i].hr;
+      if (!(h > 30 && h < 250)) continue;
+      const dt = Math.min(30, time[i] - time[i - 1]);
+      if (dt <= 0) continue;
+      hrHist ||= {};
+      const bin = Math.floor(h / 5) * 5;
+      hrHist[bin] = (hrHist[bin] || 0) + dt;
+    }
+    if (hrHist) for (const k in hrHist) hrHist[k] = Math.round(hrHist[k]);
+  }
+
   const hrs = points.map((p) => p.hr).filter((h) => h > 0);
   const avgHr = hrs.length ? Math.round(hrs.reduce((s, h) => s + h, 0) / hrs.length) : null;
   const maxHr = hrs.length ? Math.max(...hrs) : null;
@@ -145,6 +208,11 @@ export function analyze(points, sportSpeed = 2.5) {
       avgSpeed: movingTime > 0 ? total / movingTime : (duration ? total / duration : 0),
       maxSpeed,
       avgHr, maxHr,
+      climbTime: Math.round(climbTime),
+      descTime: Math.round(descTime),
+      vam: climbTime > 300 && gain > 50 ? Math.round(gain / climbTime * 3600) : null,
+      best,
+      hrHist,
       pointCount: n,
     },
     splits,

@@ -1,5 +1,5 @@
 // Service Worker: App-Dateien offline verfügbar machen (Kartenkacheln werden nicht gecacht)
-const CACHE = 'matterwatch-v6';
+const CACHE = 'matterwatch-v7';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'img/icon.svg', 'img/icon-192.png', 'img/matterhorn-960.jpg', 'img/matterhorn-1610.jpg',
@@ -8,9 +8,9 @@ const SHELL = [
   'vendor/fonts/inter-latin-600-normal.woff2', 'vendor/fonts/inter-latin-700-normal.woff2',
   'vendor/fonts/barlow-semi-condensed-latin-500-normal.woff2', 'vendor/fonts/barlow-semi-condensed-latin-600-normal.woff2',
   'vendor/fonts/barlow-semi-condensed-latin-700-normal.woff2',
-  'js/app.js', 'js/db.js', 'js/geo.js', 'js/format.js', 'js/sports.js', 'js/parsers.js', 'js/elevation.js',
-  'js/demo.js', 'js/map3d.js', 'js/charts.js', 'js/recorder.js', 'js/watch.js', 'js/icons.js', 'js/brand.js',
-  'js/theme.js', 'js/prefs.js', 'js/settings.js', 'js/sleep.js', 'js/sleep-core.js',
+  'js/app.js', 'js/db.js', 'js/geo.js', 'js/format.js', 'js/sports.js', 'js/parsers.js', 'js/fit.js', 'js/elevation.js',
+  'js/demo.js', 'js/map3d.js', 'js/charts.js', 'js/recorder.js', 'js/icons.js', 'js/brand.js', 'js/ui.js',
+  'js/theme.js', 'js/prefs.js', 'js/settings.js', 'js/stats.js', 'js/gear.js', 'js/training.js',
 ];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

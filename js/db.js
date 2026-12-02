@@ -1,9 +1,10 @@
 // IndexedDB-Speicher – alle Daten bleiben lokal im Browser.
+// Version 4: zusätzlicher Store 'gear' (Ausrüstung: Schuhe, Räder, Ski …).
 // Version 3: Aktivitäten sind aufgeteilt in schlanke Metadaten ('activities', mit kleiner
 // Vorschau-Spur) und die vollständigen GPS-Punkte ('tracks'). Die Übersicht lädt dadurch nur
 // wenige Kilobyte statt aller Punkte. Ältere Datenbanken werden beim Öffnen automatisch umgebaut.
 const DB_NAME = 'hoehenflug';
-const VERSION = 3;
+const VERSION = 4;
 let dbp;
 
 /** Kleine Vorschau-Spur [[lat, lon], …] für Karten in der Übersicht */
@@ -23,7 +24,7 @@ function open() {
       const req = indexedDB.open(DB_NAME, VERSION);
       req.onupgradeneeded = (e) => {
         const db = req.result;
-        for (const name of ['activities', 'routes', 'tracks', 'sleep']) {
+        for (const name of ['activities', 'routes', 'tracks', 'sleep', 'gear']) {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: name === 'sleep' ? 'date' : 'id' });
         }
         // Migration: GPS-Punkte älterer Aktivitäten in den Store 'tracks' verschieben
@@ -95,20 +96,22 @@ export const db = {
   allTracks: () => tx('tracks', 'readonly', (s) => s.getAll()),
 };
 
-// Geplante Touren für die Uhr
-export const routesDb = {
-  all: () => tx('routes', 'readonly', (s) => s.getAll()),
-  get: (id) => tx('routes', 'readonly', (s) => s.get(id)),
-  put: (r) => tx('routes', 'readwrite', (s) => s.put(r)),
-  remove: (id) => tx('routes', 'readwrite', (s) => s.delete(id)),
+// Ausrüstung (Schuhe, Räder, Ski …) mit Kilometerstand
+export const gearDb = {
+  all: () => tx('gear', 'readonly', (s) => s.getAll()),
+  get: (id) => tx('gear', 'readonly', (s) => s.get(id)),
+  put: (g) => tx('gear', 'readwrite', (s) => s.put(g)),
+  remove: (id) => tx('gear', 'readwrite', (s) => s.delete(id)),
 };
 
-// Schlafberichte, Schlüssel = Datum des Aufwachens (YYYY-MM-DD)
-export const sleepDb = {
-  all: () => tx('sleep', 'readonly', (s) => s.getAll()),
-  get: (date) => tx('sleep', 'readonly', (s) => s.get(date)),
-  put: (r) => tx('sleep', 'readwrite', (s) => s.put(r)),
-  remove: (date) => tx('sleep', 'readwrite', (s) => s.delete(date)),
+// Daten aus der früheren Uhr-Kopplung (Touren, Schlafberichte). Die Web-App zeigt sie nicht mehr an,
+// nimmt sie aber in die Sicherung auf, damit nichts verloren geht. Siehe galaxy-watch/README.md.
+export const legacyDb = {
+  routes: () => tx('routes', 'readonly', (s) => s.getAll()),
+  sleep: () => tx('sleep', 'readonly', (s) => s.getAll()),
+  putRoute: (r) => tx('routes', 'readwrite', (s) => s.put(r)),
+  putSleep: (r) => tx('sleep', 'readwrite', (s) => s.put(r)),
+  clear: () => tx(['routes', 'sleep'], 'readwrite', (r, s) => { r.clear(); s.clear(); }),
 };
 
 export function newId() {

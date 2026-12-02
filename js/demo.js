@@ -159,3 +159,20 @@ async function build(route) {
 export async function buildDemos() {
   return Promise.all(ROUTES.map(build));
 }
+
+// Ausrüstung und Einheiten ohne GPS (Halle, Kraft, Yoga, Schwimmen) für die Demo
+export function demoExtras() {
+  const ago = (d, h) => { const t = new Date(Date.now() - d * DAY); t.setHours(h, 0, 0, 0); return t.getTime(); };
+  const gear = [
+    { id: 'demo-shoe', name: 'Trailschuh (Demo)', kind: 'shoe', sports: ['run', 'trailrun'], startKm: 795, limitKm: 800, retired: false, source: 'demo', createdAt: Date.now() },
+    { id: 'demo-bike', name: 'Rennrad (Demo)', kind: 'bike', sports: ['ride', 'gravel'], startKm: 3120, limitKm: 0, retired: false, source: 'demo', createdAt: Date.now() },
+    { id: 'demo-boots', name: 'Bergschuhe (Demo)', kind: 'pack', sports: ['hike', 'mountaineering', 'viaferrata'], startKm: 210, limitKm: 0, retired: false, source: 'demo', createdAt: Date.now() },
+  ];
+  const manual = [
+    { name: 'Oberkörper & Core', sport: 'strength', startTime: ago(1, 18), duration: 55 * 60, avgHr: 112, maxHr: 151, rpe: 6, description: 'Klimmzüge 5×6, Rudern 4×10, Plank 3×60 s' },
+    { name: 'Boulderhalle', sport: 'boulder', startTime: ago(4, 19), duration: 100 * 60, rpe: 7, description: 'Zwei 6b geschafft, am Überhang-Projekt noch dran.' },
+    { name: 'Mobility nach der Tour', sport: 'yoga', startTime: ago(3, 20), duration: 35 * 60, rpe: 2 },
+    { name: 'Hallenbad 2 km', sport: 'swim', startTime: ago(9, 7), duration: 44 * 60, distance: 2000, avgHr: 134, maxHr: 158, rpe: 5 },
+  ];
+  return { gear, manual };
+}

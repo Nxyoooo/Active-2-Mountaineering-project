@@ -20,7 +20,7 @@ npx wrangler deploy
 ```
 
 Danach bekommst du eine Adresse wie `https://matterwatch-relay.DEIN-NAME.workers.dev`. Trage sie an zwei Stellen ein:
-- in `watch/js/config.js` (`relayUrl`), bevor du die Uhr-App installierst
+- in `galaxy-watch/watch-app/js/config.js` (`relayUrl`), bevor du die Uhr-App installierst
 - in der Handy-App unter **⌚ Uhr → Relay-Adresse**
 
 Der kostenlose Plan erlaubt 100.000 Anfragen und 1.000 Schreibvorgänge pro Tag. Das reicht für private Nutzung bei Weitem.
@@ -28,8 +28,8 @@ Der kostenlose Plan erlaubt 100.000 Anfragen und 1.000 Schreibvorgänge pro Tag.
 ## Lokal / eigener Server
 
 ```bash
-node relay/server.mjs                         # http://localhost:8787 (im Speicher)
-PORT=9000 RELAY_FILE=relay.json node relay/server.mjs   # mit Datei-Speicher
+node galaxy-watch/relay/server.mjs                         # http://localhost:8787 (im Speicher)
+PORT=9000 RELAY_FILE=relay.json node galaxy-watch/relay/server.mjs   # mit Datei-Speicher
 ```
 
 Für die Nutzung von unterwegs muss der Server per HTTPS aus dem Internet erreichbar sein, z. B. hinter einem Reverse-Proxy. Die Handy-App läuft über HTTPS und darf deshalb keine reinen `http://`-Adressen aufrufen (außer `localhost`).

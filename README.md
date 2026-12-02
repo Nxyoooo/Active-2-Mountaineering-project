@@ -1,7 +1,7 @@
 # Matterwatch – Aktivitäten in 3D
 
 Ein Aktivitäten-Tracker im Stil von Sport-Apps wie Strava, der jede Tour auf einer **3D-Satellitenkarte mit echtem Gelände abspielt**.
-Gedacht für Laufen, Trailrunning, Radfahren, Mountainbiken, Wandern, Bergsteigen, Skitouren usw.
+Gedacht für 28 Sportarten: Laufen, Trailrun, Wandern, Bergsteigen, Klettersteig, Klettern, Rad, Gravel, MTB, E-Bike, Skitour, Ski alpin, Snowboard, Langlauf, Schneeschuh, Schwimmen, Kajak & SUP, Segeln, Gleitschirm und Training ohne GPS (Kraft, Bouldern, Yoga, Indoor-Rad, Laufband, Ball- und Rückschlagsport).
 
 Die App läuft komplett im Browser. Es gibt kein Backend und kein Konto, und alle Daten bleiben lokal (IndexedDB).
 
@@ -36,39 +36,50 @@ Dann <http://localhost:8080> öffnen und auf **„Demo-Aktivitäten laden“** k
 - Tastatur: Leertaste = Play/Pause, ←/→ = spulen
 
 **Aktivitäten**
-- Import von **GPX** und **TCX** (Garmin, Komoot, Wahoo, Suunto, Strava-Export …), auch mehrere Dateien und per Drag & Drop
+- Import von **GPX**, **TCX** und **FIT** (Garmin, Wahoo, Coros, Suunto, Polar, Zwift, Komoot, Strava-Export …), auch mehrere Dateien und per Drag & Drop. FIT-Dateien ohne GPS (z. B. Krafttraining, Laufband) werden als Einheit ohne Karte mit Dauer, Distanz und Puls übernommen.
+- **Eintragen ohne GPS:** Halle, Kraft, Yoga, Bouldern oder nachgetragene Touren mit Dauer, Distanz, Aufstieg, Puls und Anstrengung
+- Suche nach Name, Beschreibung und Sportart
 - Herzfrequenz, Trittfrequenz und Leistung aus den GPX-Extensions
 - Fehlende Höhen werden aus dem Geländemodell ergänzt; „Höhen korrigieren“ ersetzt verrauschte GPS-Höhen
 - Statistiken: Distanz, Bewegungs- und Gesamtzeit, Auf- und Abstieg (mit Rausch-Filter), höchster/tiefster Punkt, Ø/max. Tempo, Puls
 - Kilometer-Splits mit Balken
 - Sportart wird aus der Datei gelesen oder aus Tempo und Höhenmetern geraten
-- Bearbeiten (Name, Sportart, Beschreibung), GPX-Export, Löschen
+- Bearbeiten (Name, Sportart, Ausrüstung, Anstrengung, Beschreibung), GPX-Export, Löschen
+- **Bergsport-Kennzahlen:** Aufstiegsrate (Hm/h), Zeit im Anstieg, schnellste 100/500/1.000 Hm am Stück
+- **Bestzeiten** je Aktivität: 1 km, 5 km, 10 km, Halbmarathon, Marathon (Laufen und Rad)
+
+**Training**
+- **Pulszonen** (Z1–Z5) aus maximalem Puls und Ruhepuls im Profil, Zeit je Zone in der Detailansicht
+- **Trainingsbelastung** je Einheit (TRIMP aus Puls, sonst aus Anstrengung 1–10 × Dauer geschätzt) und **Kalorien**
+- **Fitness, Ermüdung und Form** (42- und 7-Tage-Schnitt) mit Einschätzung, z. B. „Erholt“ oder „Überlastet – Ruhetag einplanen“
+
+**Statistik** (Seite **Statistik**)
+- Jahresbilanz mit Vergleich zum Vorjahr, Filter nach Jahr und Sportart
+- Aktivitätskalender als Heatmap, Monatsbalken (Distanz, Zeit, Höhenmeter) mit Vorjahreslinie
+- Anteil je Sportart, Serien (Wochen und Tage in Folge aktiv), Bestzeiten, höchste Punkte
+
+**Ausrüstung** (Seite **Ausrüstung**)
+- Schuhe, Räder, Ski, Bergausrüstung mit Kilometerstand, Startwert und Verschleißgrenze
+- Standard-Ausrüstung je Sportart wird neuen Aktivitäten automatisch zugeordnet, Hinweis in der Übersicht bei erreichter Grenze
 
 **Übersicht**
-- Wochenbilanz mit **Wochenzielen** (Distanz und Höhenmeter), Diagramm der letzten 12 Wochen
+- Wochenbilanz mit **Wochenzielen** (Distanz, Höhenmeter, Trainingszeit) und Belastung, Diagramm der letzten 12 Wochen, Formkarte
 - **Persönliche Rekorde** (längste Strecke, meiste Höhenmeter, höchster Punkt, längste Dauer)
 - Summen je Sportart, Filter nach Sportart
-
-**Schlafbericht** (Seite **Schlaf**)
-- Schlafwert 0–100 mit Bewertung (Ausgezeichnet, Gut, Mittel, Schlecht), wie bei Sportuhren
-- Hypnogramm mit Tief-, Leicht-, REM-Schlaf und Wachphasen, Dauer und Anteil je Phase
-- Faktoren mit Einzelbewertung: Schlafdauer, Tiefschlaf, REM-Schlaf, Unruhe, Erholung (Ruhepuls und nächtliche Pulsabsenkung)
-- Puls im Schlaf, Schlafeffizienz, Einschlaf- und Aufwachzeit, ein Satz Rückmeldung zum schwächsten Faktor
-- Verlauf der letzten 7 Nächte, Blättern zwischen Nächten, Schlafkarte in der Übersicht
-- Daten kommen von der Galaxy Watch (siehe unten) oder als Beispielwoche zum Ausprobieren
-- Die Schlafphasen werden aus Puls und Schlafstatus geschätzt. Das ist keine medizinische Messung.
 
 **Design & Einstellungen**
 - Hell, Dunkel oder automatisch nach System, dazu 6 Akzentfarben (Gletscher, Enzian, Alpenglühen, Lärche, Gipfelrot, Gold)
 - Startbildschirm mit Matterhorn-Foto (abschaltbar), Matterhorn-Logo
 - Seitenleiste am PC, Tab-Leiste am Handy, Messwerte in Sportuhr-Schrift
 - Standard für Kartenstil, Spurfärbung und Überhöhung
-- Sicherung aller Aktivitäten, Touren und Schlafberichte als JSON exportieren und wieder importieren
+- Profil (Gewicht, maximaler Puls, Ruhepuls) für Zonen, Belastung und Kalorien
+- Sicherung aller Aktivitäten und der Ausrüstung als JSON exportieren und wieder importieren
 
 **Aufzeichnen**
 - GPS-Aufzeichnung direkt im Browser mit Start/Pause/Weiter/Beenden, Live-Karte und Wake-Lock (Bildschirm bleibt an)
 - Der Zwischenstand wird gesichert. Ein Neuladen der Seite verliert die Aufzeichnung nicht.
-- Hinweis: Browser zeichnen bei gesperrtem Bildschirm nicht zuverlässig auf. Lange Touren besser mit Uhr oder Handy-App aufzeichnen und als GPX importieren.
+- Hinweis: Browser zeichnen bei gesperrtem Bildschirm nicht zuverlässig auf. Lange Touren besser mit Uhr oder Handy-App aufzeichnen und als GPX/FIT importieren.
+- Live-Anzeige von Zeit, Distanz, Tempo, Höhe und Aufstieg; beim Speichern Ausrüstung und Anstrengung angeben
 
 ## Leistung und Akku
 
@@ -99,45 +110,47 @@ Was dahintersteckt:
 - **Aufzeichnen im Browser:** Karte in 2D ohne Gelände, Spur wird nur bei neuen Punkten neu übergeben, die Karte folgt ohne Animation und erst, wenn du das mittlere Drittel verlässt. Im Hintergrund wird nichts gezeichnet.
 - **Offline-Speicher:** Kartenbibliothek, Schriften und Bilder kommen direkt aus dem Cache statt bei jedem Start erneut aus dem Netz (rund 1,5 MB weniger Download).
 
-## Galaxy Watch als Wander-/Bergsteiger-Uhr
+## Galaxy Watch (separat)
 
-Der Ordner `watch/` enthält eine Tizen-App für die **Galaxy Watch Active2** mit Offline-Karte, Routen-Navigation, Abweichungsalarm, barometrischer Höhe, Puls, Akku-Sparmodi, **Schlaf-Tracking mit Morgenbericht**, **Bergwetter mit Gewitterwarnung** und **Musiksteuerung**.
-Touren schickst du vom Handy (Seite **Uhr**, z. B. als GPX von Alpenverein aktiv) drahtlos über ein kleines Relay (`relay/`) an die Uhr. Aufzeichnungen und Schlafberichte der Uhr kommen auf demselben Weg zurück.
-Details: [`watch/README.md`](watch/README.md) und [`relay/README.md`](relay/README.md).
+Die Software für die **Galaxy Watch Active2** (Tizen-App und Relay) liegt getrennt im Ordner [`galaxy-watch/`](galaxy-watch/README.md) und ist nicht mehr Teil der Web-App.
+Die Web-App hat keine Seiten „Uhr“ und „Schlaf“ mehr. Aufzeichnungen der Uhr kommen als GPX in die Web-App. Daten aus der früheren Kopplung bleiben in der Sicherung erhalten.
 
 ## Aufbau
 
 ```
 index.html            App-Gerüst
-css/style.css         Design (dunkel, responsiv)
-js/app.js             Shell, Routing, Übersicht, Detailansicht, Import, Aufzeichnen, Video
-js/settings.js        Einstellungen (Darstellung, Karte, Ziele, Daten)
+css/style.css         Design (hell/dunkel, responsiv)
+js/app.js             Shell, Routing, Übersicht, Detailansicht, Import, Eintragen, Aufzeichnen, Video
+js/ui.js              Gemeinsame Bausteine: Messwerte, Toasts, Dialoge, Download, Anstrengung
+js/stats.js           Seite „Statistik“: Jahresbilanz, Heatmap, Monate, Fitness & Form, Bestzeiten
+js/gear.js            Seite „Ausrüstung“: Kilometerstand, Verschleiß, Standard je Sportart
+js/training.js        Pulszonen, Trainingsbelastung, Kalorien, Fitness/Ermüdung/Form
+js/settings.js        Einstellungen (Darstellung, Profil, Karte, Ziele, Daten)
+js/sports.js          28 Sportarten in Gruppen, Erkennung aus Datei-Typen
+js/fit.js             FIT-Parser (Garmin-Binärformat)
 js/theme.js           Hell/Dunkel und Akzentfarben
 js/brand.js           Matterhorn-Logo
 js/icons.js           Icons (Tabler Icons, Inline-SVG)
-js/watch.js           Seite „Uhr“: Touren senden, Aufzeichnungen und Schlafberichte abholen
-js/sleep.js           Seite „Schlaf“: Schlafwert, Hypnogramm, Faktoren, 7-Nächte-Verlauf
-js/sleep-core.js      Schlafanalyse (identisch auf der Uhr: watch/js/sleep-core.js)
-js/prefs.js           gemeinsame Einstellungen (Karte, Wochenziele)
+js/prefs.js           gemeinsame Einstellungen (Karte, Wochenziele, Profil)
 js/map3d.js           MapLibre-Karte, 3D-Gelände, Spur-Layer, Player + Kamerasteuerung
-js/geo.js             Distanzen, Höhenmeter, Tempo, Steigung, Splits, Wiedergabe-Zeitachse
-js/parsers.js         GPX/TCX lesen, GPX schreiben
+js/geo.js             Distanzen, Höhenmeter, Tempo, Steigung, Splits, Bestzeiten, Aufstiegsrate
+js/parsers.js         GPX/TCX/FIT lesen, GPX schreiben
 js/elevation.js       Höhen aus Terrarium-DEM-Kacheln auslesen
 js/charts.js          Höhenprofil, Wochen-Diagramm, Routen-Vorschau (Canvas/SVG)
 js/recorder.js        GPS-Aufzeichnung (Geolocation API)
-js/demo.js            Erzeugt die drei Demo-Touren
-js/db.js              IndexedDB-Speicher (Metadaten, Spuren, Touren, Schlaf getrennt)
+js/demo.js            Demo-Touren, Training ohne GPS und Beispiel-Ausrüstung
+js/db.js              IndexedDB-Speicher (Metadaten, Spuren, Ausrüstung getrennt)
 sw.js, manifest.webmanifest   PWA (installierbar, App-Dateien offline)
 img/                  Matterhorn-Foto, Logo und App-Icons
 vendor/maplibre/      MapLibre GL JS 5.24.1 (BSD-3-Clause)
 vendor/fonts/         Inter und Barlow Semi Condensed (SIL Open Font License)
+galaxy-watch/         Separate Software für die Galaxy Watch (Tizen-App + Relay)
 ```
 
 ## Datenquellen und Lizenzen
 
 - Karte: [MapLibre GL JS](https://maplibre.org) (BSD-3)
 - Satellitenbilder: Esri World Imagery. Die freie Nutzung ist für nicht-kommerzielle bzw. geringe Nutzung gedacht. Für ein echtes Produkt einen eigenen Anbieter mit API-Key nehmen (z. B. MapTiler, Mapbox oder Esri Developer).
-- Wetter (Uhr): [Open-Meteo](https://open-meteo.com) (CC BY 4.0)
 - Gelände: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, offen)
 - Topo-Karte: © OpenStreetMap-Mitwirkende, © OpenTopoMap (CC-BY-SA)
 - Icons: [Tabler Icons](https://tabler.io/icons) (MIT)
@@ -148,7 +161,7 @@ Die Kartenquellen stehen in `js/map3d.js` (`buildStyle`) und lassen sich dort ta
 
 ## Ideen für den Ausbau
 
-- FIT-Import (Garmin-Binärformat)
 - Konten und Cloud-Sync (z. B. Supabase oder Firebase), Freunde-Feed, Kudos und Kommentare
-- Segmente und Bestzeiten, Trainingsbelastung, Herzfrequenzzonen
+- Segmente (Bestzeiten auf festen Streckenabschnitten), Routenplaner
+- Fotos zu Aktivitäten, Gipfelbuch
 - Native App-Hülle mit Capacitor für Aufzeichnung im Hintergrund

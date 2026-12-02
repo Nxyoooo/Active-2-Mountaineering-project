@@ -108,8 +108,8 @@ Die App läuft auch im Browser (ohne Puls und Barometer):
 
 ```bash
 cd Active-2-Mountaineering-project && python3 -m http.server 8080
-node relay/server.mjs           # lokales Relay auf :8787
-# Browser: http://localhost:8080/watch/?relay=http://localhost:8787  (Fenster 360×360)
+node galaxy-watch/relay/server.mjs   # lokales Relay auf :8787
+# Browser: http://localhost:8080/galaxy-watch/watch-app/?relay=http://localhost:8787  (Fenster 360×360)
 ```
 
 Pfeiltasten ↑/↓ simulieren die Lünette, ←/→ das Wischen und Esc die Zurück-Taste.

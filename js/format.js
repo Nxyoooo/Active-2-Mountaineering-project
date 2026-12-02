@@ -20,11 +20,21 @@ export function fmtDurationShort(sec) {
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
 }
 
-export function fmtPace(mps) {
-  if (!mps || mps < 0.2) return '–';
-  const spk = 1000 / mps;
+export function fmtPace(mps, unit = 1000) {
+  if (!mps || mps < (unit < 1000 ? 0.05 : 0.2)) return '–';
+  let spk = Math.round(unit / mps);
   if (spk > 60 * 60) return '–';
-  return `${Math.floor(spk / 60)}:${String(Math.round(spk % 60)).padStart(2, '0')} /km`.replace(':60', ':59');
+  return `${Math.floor(spk / 60)}:${String(spk % 60).padStart(2, '0')} ${unit === 1000 ? '/km' : `/${unit} m`}`;
+}
+
+/** Pace oder Geschwindigkeit je nach Sportart */
+export function fmtSportSpeed(sport, mps) {
+  return sport.pace ? fmtPace(mps, sport.paceUnit || 1000) : fmtSpeed(mps);
+}
+
+export function fmtNum(n, digits = 0) {
+  if (n == null || !isFinite(n)) return '–';
+  return n.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 export function fmtSpeed(mps) {

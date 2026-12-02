@@ -1,5 +1,19 @@
-// GPX/TCX-Import und GPX-Export
+// GPX/TCX/FIT-Import und GPX-Export
 import { guessSport } from './sports.js';
+import { isFit, parseFIT } from './fit.js';
+
+export const IMPORT_EXT = /\.(gpx|tcx|fit)$/i;
+
+/** Liest eine Datei (File) beliebigen unterstützten Formats */
+export async function parseAny(file) {
+  if (/\.fit$/i.test(file.name)) {
+    const buf = await file.arrayBuffer();
+    if (!isFit(buf)) throw new Error('Keine gültige FIT-Datei.');
+    const r = parseFIT(buf);
+    return { name: r.name, sport: guessSport(r.sportName), points: r.points, allPoints: r.allPoints, session: r.session };
+  }
+  return parseFile(file.name, await file.text());
+}
 
 const byLocal = (el, name) => {
   if (!el) return null;
